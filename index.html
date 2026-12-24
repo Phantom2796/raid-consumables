@@ -12,6 +12,7 @@
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0}
+body.view .edit{display:none!important}
 body{background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
 h1,h2{font-family:"Barlow Condensed",Inter,sans-serif;font-weight:700;line-height:1.05;margin:0}
 .band{padding:clamp(24px,4vw,56px) max(5vw,16px)}.wrap{max-width:1240px;margin:0 auto}
@@ -46,12 +47,12 @@ a.q1,a.q2,a.q3,a.q4{text-decoration:none;font-weight:600}a.q1:hover,a.q2:hover,a
 <header class="band top"><div class="wrap">
   <h1>Raid-Consumables-Check</h1>
   <p>Füg den Warcraft-Logs-Link des Abends ein oder zieh die Kampflog-Datei rein. Ausgewertet werden nur Bosskämpfe: wer mit welchem Fläschchen, Elixier, Essen und Wetzstein oder Öl gepullt hat und wer welche Tränke, Runen, Gesundheitssteine und Sprengstoffe benutzt hat.</p>
-  <form id="wcl">
+  <form id="wcl" class="edit">
     <label for="link">Warcraft-Logs-Report</label>
     <div class="go"><input id="link" type="url" placeholder="https://forever.warcraftlogs.com/reports/…" autocomplete="off"><button id="run" type="submit">Auswerten</button></div>
     <span id="who"></span>
   </form>
-  <div id="drop">
+  <div id="drop" class="edit">
     <strong>Oder: WoWCombatLog-….txt hier ablegen</strong>
     <span>Zu finden unter World of Warcraft\_forever_\Logs. Die Datei bleibt auf deinem PC.</span><br>
     <button id="pick" type="button">Datei auswählen</button>
@@ -63,6 +64,10 @@ a.q1,a.q2,a.q3,a.q4{text-decoration:none;font-weight:600}a.q1:hover,a.q2:hover,a
 
 <style>
 #res{display:none}
+#share{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:18px}
+#mk{min-height:44px;padding:0 18px;border:0;border-radius:10px;background:var(--acc);color:#fff;font-weight:600}
+#shareurl{flex:1 1 260px;min-height:44px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:var(--panel);font-size:14px;display:none}
+#viewnote:empty{display:none}
 .ctl{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;margin-bottom:18px}
 .ctl label{display:flex;gap:8px;align-items:center;min-height:44px}
 .ctl select{min-height:44px;padding:0 10px;border-radius:8px;border:1px solid var(--line);background:var(--panel);font-size:16px;max-width:100%}
@@ -78,7 +83,13 @@ a.q1,a.q2,a.q3,a.q4{text-decoration:none;font-weight:600}a.q1:hover,a.q2:hover,a
 </style>
 <main id="res" class="band"><div class="wrap">
   <h2 id="head" style="font-size:clamp(30px,4vw,44px)"></h2>
-  <p id="sub" class="hint" style="margin:6px 0 20px"></p>
+  <p id="sub" class="hint" style="margin:6px 0 14px"></p>
+  <div id="share" class="edit">
+    <button id="mk" type="button">Link für Discord erzeugen</button>
+    <input id="shareurl" readonly aria-label="Link für Discord">
+    <span id="sharenote" class="hint"></span>
+  </div>
+  <p id="viewnote" class="hint"></p>
   <div class="ctl">
     <label for="raid">Raid <select id="raid"></select></label>
     <label><input type="checkbox" id="wipes" checked> Wipes mitzählen</label>
@@ -114,7 +125,7 @@ a.q1,a.q2,a.q3,a.q4{text-decoration:none;font-weight:600}a.q1:hover,a.q2:hover,a
 @media(max-width:600px){.row{grid-template-columns:22px minmax(0,1fr) 40px}.row .track{grid-column:2/-1;grid-row:2}}
 </style>
   <section id="p-rank">
-    <details class="wts"><summary>Score: Punkte von 100 pro Bosspull · Gewichtung anpassen</summary>
+    <details class="wts edit"><summary>Score: Punkte von 100 pro Bosspull · Gewichtung anpassen</summary>
       <div class="wgrid">
         <label>Fläschchen <input id="w-f" type="number" min="0" max="100" value="30"></label>
         <label>Elixier <input id="w-e" type="number" min="0" max="100" value="20"></label>
@@ -124,6 +135,7 @@ a.q1,a.q2,a.q3,a.q4{text-decoration:none;font-weight:600}a.q1:hover,a.q2:hover,a
       </div>
       <p class="hint">Die Werte werden auf 100 umgerechnet. Buffs zählen, wenn sie beim Pull aktiv waren; Tränke, Runen und Steine, wenn sie im Kampf (oder bis 5 s davor) benutzt wurden.</p>
     </details>
+    <p id="wtext" class="legend"></p>
     <p class="legend">Klick auf einen Spieler zeigt alles, was er benutzt hat.</p>
     <div id="rank"></div>
   </section>
@@ -482,7 +494,7 @@ a.q1,a.q2,a.q3,a.q4{text-decoration:none;font-weight:600}a.q1:hover,a.q2:hover,a
     const verifier = rand(48);
     const challenge = b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
     const state = rand(16);
-    store.set('rcc-pkce', JSON.stringify({ verifier, state, link, host }));
+    store.set('rcc-pkce', JSON.stringify({ verifier, state, link, host, back: location.search }));
     const q = new URLSearchParams({ client_id: CID, code_challenge: challenge, code_challenge_method: 'S256', state, redirect_uri: HOME, response_type: 'code' });
     location.href = host + '/oauth/authorize?' + q;
   }
@@ -491,9 +503,10 @@ a.q1,a.q2,a.q3,a.q4{text-decoration:none;font-weight:600}a.q1:hover,a.q2:hover,a
   async function callback() {
     const q = new URLSearchParams(location.search);
     if (!q.get('code')) return null;
-    history.replaceState(null, '', location.pathname);
     let saved;
     try { saved = JSON.parse(store.get('rcc-pkce') || 'null'); } catch (_) { saved = null; }
+    // Discord-Link-Parameter wiederherstellen
+    history.replaceState(null, '', location.pathname + (saved && saved.back && !/[?&]code=/.test(saved.back) ? saved.back : ''));
     store.del('rcc-pkce');
     if (!saved || saved.state !== q.get('state')) throw new Error('Anmeldung abgelaufen, bitte noch einmal versuchen.');
     const r = await fetch(saved.host + '/oauth/token', {
@@ -615,7 +628,7 @@ a.q1,a.q2,a.q3,a.q4{text-decoration:none;font-weight:600}a.q1:hover,a.q2:hover,a
         pl.casts[k] = (pl.casts[k] || 0) + 1;
       }
     }
-    return { names, classes, refs, pulls, title: rep.title };
+    return { names, classes, refs, pulls, title: rep.title, code: p.code, host: p.host };
   }
 
   root.WCL = { login, callback, logout, token, parseLink, fetchReport, onHome, HOME, DEF };
@@ -632,7 +645,7 @@ let data = null, off = new Set();
 const link = nm => {
   const ref = data.refs && data.refs[nm];
   if (!ref) return esc(nm);
-  return `<a class="q${CLParser.qOf(ref)}" href="https://www.wowhead.com/forever/de/${ref}" data-wowhead="${ref}&domain=forever/de" target="_blank" rel="noopener">${esc(nm)}</a>`;
+  return `<a class="q${CLParser.qOf(ref)}" href="https://www.wowhead.com/forever/de/${ref}" target="_blank" rel="noopener">${esc(nm)}</a>`;
 };
 // Spielername in Klassenfarbe
 const pname = (g, nm) => `<span class="cl-${esc((data.classes && data.classes[g]) || '')}">${esc(nm)}</span>`;
@@ -664,6 +677,10 @@ function show(d, empty) {
   $('bar').style.display = 'block';
   $('bar').firstChild.style.width = '100%';
   if (!data.pulls.length) { $('status').textContent = empty; return; }
+  $('mk').disabled = !data.code;
+  $('sharenote').textContent = data.code ? '' : 'Der Discord-Link geht nur mit einem Warcraft-Logs-Report, nicht mit der Log-Datei.';
+  $('shareurl').style.display = 'none';
+  if (VIEW && data.title) $('head').dataset.title = data.title;
   $('status').textContent = data.pulls.length + ' Bosspulls gefunden.';
   // Raids nach Datum + Gebiet
   const raids = [...new Set(data.pulls.map(p => p.date + ' · ' + p.zone))];
@@ -692,10 +709,25 @@ function weights() {
   const w = {}; wIds.forEach(k => w[k] = Math.max(0, +$('w-' + k).value || 0));
   const sum = wIds.reduce((s, k) => s + w[k], 0) || 1;
   wIds.forEach(k => w[k] = w[k] * 100 / sum);
-  try { localStorage.setItem('rcc-weights', JSON.stringify(wIds.map(k => $('w-' + k).value))); } catch (_) {}
+  if (!VIEW) try { localStorage.setItem('rcc-weights', JSON.stringify(wIds.map(k => $('w-' + k).value))); } catch (_) {}
+  $('wtext').textContent = `Score von 100 pro Bosspull: Fläschchen ${Math.round(w.f)}, Elixier ${Math.round(w.e)}, Essen ${Math.round(w.s)}, Waffenbuff ${Math.round(w.w)}, Trank/Rune/Stein ${Math.round(w.t)}.`;
   return w;
 }
+// Ansichtsmodus (Discord-Link): Score fest vorgegeben
+let VIEW = false;
 try { const s = JSON.parse(localStorage.getItem('rcc-weights') || 'null'); if (s) wIds.forEach((k, i) => $('w-' + k).value = s[i]); } catch (_) {}
+function readView() {
+  const q = new URLSearchParams(location.search);
+  if (!q.get('report')) return null;
+  VIEW = true;
+  document.body.classList.add('view');
+  const ws = (q.get('w') || '').split('.');
+  if (ws.length === 5) wIds.forEach((k, i) => $('w-' + k).value = +ws[i] || 0);
+  if (q.has('wipes')) $('wipes').checked = q.get('wipes') === '1';
+  if (q.has('short')) $('short').checked = q.get('short') === '1';
+  $('viewnote').textContent = 'Geteilte Auswertung. Pulls, Wipes und Ansichten kannst du frei wählen, die Score-Gewichtung ist vom Raidleiter festgelegt.';
+  return (q.get('host') || 'https://forever.warcraftlogs.com') + '/reports/' + q.get('report');
+}
 
 const used = x => Object.keys(x.casts).some(k => USE.includes(k.split('|')[0]));
 
@@ -818,10 +850,23 @@ $('wcl').addEventListener('submit', e => { e.preventDefault(); runLink($('link')
 (async () => {
   try {
     const back = await WCL.callback();
+    const viewLink = readView();
     who();
-    if (back) { fresh = true; $('link').value = back; await runLink(back); fresh = false; }
+    const go = back || viewLink;
+    if (go) { fresh = !!back; $('link').value = go; await runLink(go); fresh = false; }
   } catch (e) { who(); $('status').textContent = 'Fehler: ' + e.message; }
 })();
+
+$('mk').addEventListener('click', async () => {
+  if (!data || !data.code) return;
+  const q = new URLSearchParams({ report: data.code, w: wIds.map(k => Math.max(0, +$('w-' + k).value || 0)).join('.'), wipes: $('wipes').checked ? 1 : 0, short: $('short').checked ? 1 : 0 });
+  if (data.host && data.host !== 'https://forever.warcraftlogs.com') q.set('host', data.host);
+  const url = WCL.HOME + '?' + q;
+  $('shareurl').value = url; $('shareurl').style.display = 'block';
+  try { await navigator.clipboard.writeText(url); $('mk').textContent = 'Kopiert!'; }
+  catch (_) { $('shareurl').select(); $('mk').textContent = 'Markiert, jetzt Strg+C'; }
+  setTimeout(() => $('mk').textContent = 'Link für Discord erzeugen', 2500);
+});
 
 // Bedienung
 $('pick').addEventListener('click', () => $('file').click());
