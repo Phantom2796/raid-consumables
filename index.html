@@ -358,10 +358,10 @@ button,select,input{font:inherit;color:inherit}button{cursor:pointer}:focus-visi
 // Warcraft-Logs-Anbindung (PKCE, öffentlicher Client)
 (function (root) {
   const CID = '01a2a801-a6fb-73e1-a385-ab622b9b30f5';
-  const AUTH = 'https://www.warcraftlogs.com/oauth/authorize';
-  const TOKEN = 'https://www.warcraftlogs.com/oauth/token';
+  // Anmeldung auf derselben Subdomain wie der Report (Token gilt nur dort)
+  const DEF = 'https://forever.warcraftlogs.com';
   const HOME = 'https://phantom2796.github.io/raid-consumables/';
-  const KEY = 'rcc-wcl-token';
+  const KEY = 'rcc-wcl-token-';
 
   const b64url = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   const rand = n => b64url(crypto.getRandomValues(new Uint8Array(n)));
@@ -374,20 +374,21 @@ button,select,input{font:inherit;color:inherit}button{cursor:pointer}:focus-visi
   // Nur auf der GitHub-Seite möglich (Redirect-Adresse)
   const onHome = () => location.origin + location.pathname === HOME;
 
-  function token() {
+  function token(host) {
     try {
-      const t = JSON.parse(store.get(KEY) || 'null');
+      const t = JSON.parse(store.get(KEY + (host || DEF)) || 'null');
       return t && t.exp > Date.now() ? t.access : null;
     } catch (_) { return null; }
   }
 
   async function login(link) {
+    const host = (parseLink(link) || { host: DEF }).host;
     const verifier = rand(48);
     const challenge = b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
     const state = rand(16);
-    store.set('rcc-pkce', JSON.stringify({ verifier, state, link }));
+    store.set('rcc-pkce', JSON.stringify({ verifier, state, link, host }));
     const q = new URLSearchParams({ client_id: CID, code_challenge: challenge, code_challenge_method: 'S256', state, redirect_uri: HOME, response_type: 'code' });
-    location.href = AUTH + '?' + q;
+    location.href = host + '/oauth/authorize?' + q;
   }
 
   // Rückkehr von Warcraft Logs: Code gegen Token tauschen
@@ -399,18 +400,18 @@ button,select,input{font:inherit;color:inherit}button{cursor:pointer}:focus-visi
     try { saved = JSON.parse(store.get('rcc-pkce') || 'null'); } catch (_) { saved = null; }
     store.del('rcc-pkce');
     if (!saved || saved.state !== q.get('state')) throw new Error('Anmeldung abgelaufen, bitte noch einmal versuchen.');
-    const r = await fetch(TOKEN, {
+    const r = await fetch(saved.host + '/oauth/token', {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({ grant_type: 'authorization_code', client_id: CID, code_verifier: saved.verifier, redirect_uri: HOME, code: q.get('code') })
     });
     const j = await r.json();
     if (!j.access_token) throw new Error('Anmeldung fehlgeschlagen: ' + (j.error_description || j.error || r.status));
-    store.set(KEY, JSON.stringify({ access: j.access_token, exp: Date.now() + (j.expires_in || 3600) * 1000 - 60000 }));
+    store.set(KEY + saved.host, JSON.stringify({ access: j.access_token, exp: Date.now() + (j.expires_in || 3600) * 1000 - 60000 }));
     return saved.link || '';
   }
 
-  function logout() { store.del(KEY); }
+  function logout(host) { store.del(KEY + (host || DEF)); }
 
   // Link zerlegen: Host + Report-Code
   function parseLink(s) {
@@ -424,10 +425,10 @@ button,select,input{font:inherit;color:inherit}button{cursor:pointer}:focus-visi
   async function gql(host, query, variables) {
     const r = await fetch(host + '/api/v2/user', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token() },
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token(host) },
       body: JSON.stringify({ query, variables })
     });
-    if (r.status === 401) { logout(); throw new Error('AUTH'); }
+    if (r.status === 401) { logout(host); throw new Error('AUTH'); }
     const j = await r.json().catch(() => null);
     if (!j) throw new Error('Warcraft Logs antwortet nicht (' + r.status + ').');
     if (j.errors) throw new Error(j.errors.map(e => e.message).join('; '));
@@ -508,7 +509,7 @@ button,select,input{font:inherit;color:inherit}button{cursor:pointer}:focus-visi
     return { names, pulls, title: rep.title };
   }
 
-  root.WCL = { login, callback, logout, token, parseLink, fetchReport, onHome, HOME };
+  root.WCL = { login, callback, logout, token, parseLink, fetchReport, onHome, HOME, DEF };
 })(window);
 
 </script>
@@ -626,19 +627,27 @@ function render() {
 }
 
 // Warcraft Logs
+let fresh = false;
 function who() {
-  $('who').innerHTML = WCL.token() ? 'Bei Warcraft Logs angemeldet · <button type="button" id="out">abmelden</button>' : (WCL.onHome() ? 'Beim ersten Mal wirst du kurz zu Warcraft Logs zur Anmeldung geschickt.' : 'Die Link-Auswertung geht nur auf ' + WCL.HOME + '. Hier funktioniert die Log-Datei.');
-  const o = $('out'); if (o) o.addEventListener('click', () => { WCL.logout(); who(); });
+  $('who').innerHTML = WCL.token(WCL.DEF) ? 'Bei Warcraft Logs angemeldet · <button type="button" id="out">abmelden</button>' : (WCL.onHome() ? 'Beim ersten Mal wirst du kurz zu Warcraft Logs zur Anmeldung geschickt.' : 'Die Link-Auswertung geht nur auf ' + WCL.HOME + '. Hier funktioniert die Log-Datei.');
+  const o = $('out'); if (o) o.addEventListener('click', () => { WCL.logout(WCL.DEF); who(); });
 }
 async function runLink(link) {
   if (!WCL.parseLink(link)) { $('status').textContent = 'Das sieht nicht wie ein Warcraft-Logs-Link aus.'; return; }
   if (!WCL.onHome()) { $('status').textContent = 'Die Link-Auswertung geht nur auf ' + WCL.HOME; return; }
-  if (!WCL.token()) { $('status').textContent = 'Weiter zur Anmeldung bei Warcraft Logs …'; return WCL.login(link); }
+  const host = WCL.parseLink(link).host;
+  if (!WCL.token(host)) {
+    if (fresh) { $('status').textContent = 'Anmeldung hat nicht geklappt. Bitte noch einmal auf Auswerten klicken.'; fresh = false; return; }
+    $('status').textContent = 'Weiter zur Anmeldung bei Warcraft Logs …'; return WCL.login(link);
+  }
   $('bar').style.display = 'block'; $('bar').firstChild.style.width = '30%';
   try {
     show(await WCL.fetchReport(link, t => $('status').textContent = t), 'In diesem Report sind keine Bosskämpfe.');
   } catch (e) {
-    if (e.message === 'AUTH') { $('status').textContent = 'Anmeldung abgelaufen, weiter zu Warcraft Logs …'; return WCL.login(link); }
+    if (e.message === 'AUTH') {
+      if (fresh) { fresh = false; $('status').textContent = 'Warcraft Logs lehnt die Anmeldung ab (401). Bitte Screenshot an Phantom.'; return; }
+      $('status').textContent = 'Anmeldung abgelaufen, weiter zu Warcraft Logs …'; return WCL.login(link);
+    }
     $('status').textContent = 'Fehler: ' + e.message;
   }
 }
@@ -647,7 +656,7 @@ $('wcl').addEventListener('submit', e => { e.preventDefault(); runLink($('link')
   try {
     const back = await WCL.callback();
     who();
-    if (back) { $('link').value = back; runLink(back); }
+    if (back) { fresh = true; $('link').value = back; await runLink(back); fresh = false; }
   } catch (e) { who(); $('status').textContent = 'Fehler: ' + e.message; }
 })();
 
