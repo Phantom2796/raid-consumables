@@ -41,7 +41,7 @@ button,select,input{font:inherit;color:inherit}button{cursor:pointer}:focus-visi
 </style>
 <header class="band top"><div class="wrap">
   <h1>Raid-Consumables-Check</h1>
-  <p>Füg den Warcraft-Logs-Link des Abends ein oder zieh die Kampflog-Datei rein. Ausgewertet werden nur Bosskämpfe: wer mit Fläschchen, Elixier, Essen und Waffenbuff gepullt hat und wer Tränke, Runen und Gesundheitssteine benutzt hat.</p>
+  <p>Füg den Warcraft-Logs-Link des Abends ein oder zieh die Kampflog-Datei rein. Ausgewertet werden nur Bosskämpfe: wer mit welchem Fläschchen, Elixier, Essen und Wetzstein oder Öl gepullt hat und wer welche Tränke, Runen, Gesundheitssteine und Sprengstoffe benutzt hat.</p>
   <form id="wcl">
     <label for="link">Warcraft-Logs-Report</label>
     <div class="go"><input id="link" type="url" placeholder="https://forever.warcraftlogs.com/reports/…" autocomplete="off"><button id="run" type="submit">Auswerten</button></div>
@@ -85,6 +85,7 @@ button,select,input{font:inherit;color:inherit}button{cursor:pointer}:focus-visi
 
   <div class="tabs" role="tablist">
     <button role="tab" id="t-rank" aria-selected="true">Rangliste</button>
+    <button role="tab" id="t-cons" aria-selected="false">Consumables</button>
     <button role="tab" id="t-boss" aria-selected="false">Pro Boss</button>
     <button role="tab" id="t-miss" aria-selected="false">Fehlt-Liste</button>
   </div>
@@ -103,11 +104,39 @@ button,select,input{font:inherit;color:inherit}button{cursor:pointer}:focus-visi
 .det h4{margin:8px 0 2px;font-size:13px;color:var(--mute);font-weight:600}
 .det ul{margin:0;padding-left:18px}
 .legend{font-size:13px;color:var(--mute);margin-bottom:10px}
+.wts{background:var(--panel);border-radius:10px;padding:10px 14px;margin-bottom:12px}.wts summary{cursor:pointer;font-weight:600;min-height:32px}
+.wgrid{display:flex;flex-wrap:wrap;gap:10px 18px;margin:10px 0}.wgrid label{display:flex;gap:8px;align-items:center;font-size:14px}
+.wgrid input{width:72px;min-height:40px;font-size:16px;padding:0 8px;border-radius:8px;border:1px solid var(--line);background:var(--bg)}
 @media(max-width:600px){.row{grid-template-columns:22px minmax(0,1fr) 40px}.row .track{grid-column:2/-1;grid-row:2}}
 </style>
   <section id="p-rank">
-    <p class="legend">Punkte von 100 pro Bosspull: Fläschchen beim Pull 40, Elixier beim Pull 30, Trank, Rune oder Gesundheitsstein benutzt 20, Waffenbuff 10. Klick auf einen Spieler zeigt Details.</p>
+    <details class="wts"><summary>Score: Punkte von 100 pro Bosspull · Gewichtung anpassen</summary>
+      <div class="wgrid">
+        <label>Fläschchen <input id="w-f" type="number" min="0" max="100" value="30"></label>
+        <label>Elixier <input id="w-e" type="number" min="0" max="100" value="20"></label>
+        <label>Essen <input id="w-s" type="number" min="0" max="100" value="10"></label>
+        <label>Waffenbuff <input id="w-w" type="number" min="0" max="100" value="10"></label>
+        <label>Trank/Rune/Stein benutzt <input id="w-t" type="number" min="0" max="100" value="30"></label>
+      </div>
+      <p class="hint">Die Werte werden auf 100 umgerechnet. Buffs zählen, wenn sie beim Pull aktiv waren; Tränke, Runen und Steine, wenn sie im Kampf (oder bis 5 s davor) benutzt wurden.</p>
+    </details>
+    <p class="legend">Klick auf einen Spieler zeigt alles, was er benutzt hat.</p>
     <div id="rank"></div>
+  </section>
+
+<style>
+.grp{margin-bottom:26px}.grp h3{font:700 22px/1.1 "Barlow Condensed",Inter,sans-serif;margin:0 0 8px;display:flex;justify-content:space-between;gap:10px}
+.grp h3 span{font:500 14px Inter,sans-serif;color:var(--mute)}
+.it{display:grid;grid-template-columns:minmax(120px,1.3fr) minmax(60px,2fr) auto;gap:10px;align-items:center;padding:8px 4px;border-bottom:1px solid var(--line);cursor:pointer}
+.it:hover{background:var(--panel)}.it .nm{font-weight:600}.it .ct{font-size:14px;color:var(--mute);text-align:right;white-space:nowrap}
+.it .track i{background:var(--acc)}
+.who{grid-column:1/-1;display:none;columns:3 200px;gap:20px;background:var(--panel);border-radius:10px;padding:10px 14px;font-size:14px}
+.it.open .who{display:block}.who div{break-inside:avoid;padding:2px 0}.who b{font-variant-numeric:tabular-nums}
+@media(max-width:600px){.it{grid-template-columns:minmax(0,1fr) auto}.it .track{grid-column:1/-1;grid-row:2}}
+</style>
+  <section id="p-cons" hidden>
+    <p class="legend">Jedes Consumable des Abends. Bei Buffs zählt, in wie vielen Pulls es aktiv war, bei Tränken und Co. wie oft es benutzt wurde. Klick auf eine Zeile zeigt, wer.</p>
+    <div id="cons"></div>
   </section>
 
 <style>
@@ -119,7 +148,7 @@ button,select,input{font:inherit;color:inherit}button{cursor:pointer}:focus-visi
 .on-f{background:var(--ok)}.on-e{background:#2f8fd8}.on-s{background:var(--mid)}.on-w{background:#8a6d4b}.on-t{background:var(--acc)}.off{background:var(--bad);opacity:.85}
 </style>
   <section id="p-boss" hidden>
-    <p class="legend">F = Fläschchen, E = Elixier, S = Essen (Satt), W = Waffenbuff, T = Trank/Rune/Stein benutzt. Rot heißt: fehlt.</p>
+    <p class="legend">F = Fläschchen, E = Elixier, S = Essen (Satt), W = Waffenbuff, T = Trank/Rune/Stein benutzt. Maus drauf zeigt Details. Rot heißt: fehlt.</p>
     <div class="scroll"><table id="matrix"></table></div>
   </section>
 
@@ -589,6 +618,24 @@ function pullsInRaid() {
     .filter(({ p }) => ($('wipes').checked || p.success) && (!$('short').checked || p.duration >= 15000));
 }
 
+const GROUPS = [
+  ['flask', 'Fläschchen', 'buff'], ['elixir', 'Elixiere', 'buff'], ['food', 'Essen', 'buff'], ['weapon', 'Waffenbuffs (Wetzsteine und Öle)', 'buff'], ['other', 'Sonstige Buffs', 'buff'],
+  ['heal', 'Heiltränke', 'use'], ['mana', 'Manatränke', 'use'], ['rage', 'Wuttränke', 'use'], ['prot', 'Schutztränke', 'use'], ['potion', 'Weitere Tränke', 'use'],
+  ['rune', 'Runen', 'use'], ['stone', 'Gesundheitssteine', 'use'], ['explosive', 'Sprengstoffe', 'use']
+];
+const USE = ['heal', 'mana', 'rage', 'prot', 'potion', 'rune', 'stone'];
+const wIds = ['f', 'e', 's', 'w', 't'];
+function weights() {
+  const w = {}; wIds.forEach(k => w[k] = Math.max(0, +$('w-' + k).value || 0));
+  const sum = wIds.reduce((s, k) => s + w[k], 0) || 1;
+  wIds.forEach(k => w[k] = w[k] * 100 / sum);
+  try { localStorage.setItem('rcc-weights', JSON.stringify(wIds.map(k => $('w-' + k).value))); } catch (_) {}
+  return w;
+}
+try { const s = JSON.parse(localStorage.getItem('rcc-weights') || 'null'); if (s) wIds.forEach((k, i) => $('w-' + k).value = s[i]); } catch (_) {}
+
+const used = x => Object.keys(x.casts).some(k => USE.includes(k.split('|')[0]));
+
 function render() {
   const all = pullsInRaid();
   const act = all.filter(x => !off.has(x.i));
@@ -598,42 +645,69 @@ function render() {
   $('pulls').innerHTML = all.map(({ p, i }) =>
     `<button type="button" data-i="${i}" aria-pressed="${!off.has(i)}"><b>${esc(p.name)}</b> <span class="${p.success ? 'k' : 'w'}">${p.success ? 'Kill' : 'Wipe'}</span> · ${Math.round(p.duration / 1000)} s</button>`).join('');
 
-  // Spieler sammeln
-  const st = {};
+  const W = weights();
+  const st = {}, items = {};
+  const addItem = (cat, name, who) => {
+    const k = cat + '|' + name;
+    const it = items[k] || (items[k] = { cat, name, total: 0, who: {} });
+    it.total++; it.who[who] = (it.who[who] || 0) + 1;
+  };
   for (const { p } of act) for (const g in p.players) {
     const x = p.players[g];
     if (!x.inInfo) continue;
-    const s = st[g] || (st[g] = { g, name: short(data.names[g] || g), n: 0, f: 0, e: 0, food: 0, w: 0, t: 0, score: 0, fl: {}, el: {}, fo: {}, ot: {}, ca: {} });
+    const name = short(data.names[g] || g);
+    const s = st[g] || (st[g] = { g, name, n: 0, f: 0, e: 0, food: 0, w: 0, t: 0, score: 0, buffs: {}, uses: {} });
     s.n++;
-    const c = x.cats, used = Object.keys(x.casts).some(k => /^(potion|stone|rune)/.test(k));
+    const c = x.cats, u = used(x), wn = x.weaponNames || [];
     if (c.flask.length) s.f++;
     if (c.elixir.length) s.e++;
     if (c.food.length) s.food++;
     if (x.weaponBuff) s.w++;
-    if (used) s.t++;
-    s.score += (c.flask.length ? 40 : 0) + (c.elixir.length ? 30 : 0) + (used ? 20 : 0) + (x.weaponBuff ? 10 : 0);
-    const add = (o, arr) => arr.forEach(n => o[n] = (o[n] || 0) + 1);
-    add(s.fl, c.flask); add(s.el, c.elixir); add(s.fo, c.food); add(s.ot, c.other);
-    for (const k in x.casts) s.ca[k] = (s.ca[k] || 0) + x.casts[k];
+    if (u) s.t++;
+    s.score += (c.flask.length ? W.f : 0) + (c.elixir.length ? W.e : 0) + (c.food.length ? W.s : 0) + (x.weaponBuff ? W.w : 0) + (u ? W.t : 0);
+    const buff = (cat, arr) => arr.forEach(n => { addItem(cat, n, name); const k = cat + '|' + n; s.buffs[k] = (s.buffs[k] || 0) + 1; });
+    buff('flask', c.flask); buff('elixir', c.elixir); buff('food', c.food); buff('other', c.other); buff('weapon', wn);
+    for (const k in x.casts) {
+      const [cat, nm] = [k.slice(0, k.indexOf('|')), k.slice(k.indexOf('|') + 1)];
+      for (let i = 0; i < x.casts[k]; i++) addItem(cat, nm, name);
+      s.uses[k] = (s.uses[k] || 0) + x.casts[k];
+    }
   }
   const list = Object.values(st).map(s => (s.score = Math.round(s.score / s.n), s)).sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
   const col = v => v >= 85 ? 'var(--ok)' : v >= 65 ? 'var(--mid)' : 'var(--bad)';
-  const ul = o => { const e = Object.entries(o).sort((a, b) => b[1] - a[1]); return e.length ? '<ul>' + e.map(([k, v]) => `<li>${esc(k.replace(/^\w+\|/, ''))} (${v}×)</li>`).join('') + '</ul>' : '<p style="margin:0">–</p>'; };
-  const catLabel = { potion: 'Tränke', stone: 'Gesundheitssteine', rune: 'Runen', explosive: 'Sprengstoffe' };
-  const casts = o => Object.keys(catLabel).map(cat => { const sub = Object.fromEntries(Object.entries(o).filter(([k]) => k.startsWith(cat + '|'))); return Object.keys(sub).length ? `<h4>${catLabel[cat]}</h4>` + ul(sub) : ''; }).join('');
+
+  // Rangliste
+  const detail = s => GROUPS.map(([cat, label, kind]) => {
+    const src = kind === 'buff' ? s.buffs : s.uses;
+    const e = Object.entries(src).filter(([k]) => k.startsWith(cat + '|')).sort((a, b) => b[1] - a[1]);
+    if (!e.length) return '';
+    return `<h4>${label}</h4><ul>${e.map(([k, v]) => `<li>${esc(k.slice(k.indexOf('|') + 1))} · ${v}× ${kind === 'buff' ? 'beim Pull' : 'benutzt'}</li>`).join('')}</ul>`;
+  }).join('') || '<p style="margin:0">Keine Consumables gefunden.</p>';
   $('rank').innerHTML = list.map((s, i) => `<div class="row">
     <span class="n">${i + 1}</span><span class="nm">${esc(s.name)}</span>
     <span class="track"><i style="width:${s.score}%;background:${col(s.score)}"></i></span><span class="s">${s.score}</span>
     <div class="chips"><span>Fläschchen <em>${s.f}/${s.n}</em></span><span>Elixier <em>${s.e}/${s.n}</em></span><span>Essen <em>${s.food}/${s.n}</em></span><span>Waffenbuff <em>${s.w}/${s.n}</em></span><span>Trank/Rune/Stein in <em>${s.t}/${s.n}</em> Pulls</span></div>
-    <div class="det"><h4>Fläschchen</h4>${ul(s.fl)}<h4>Elixiere</h4>${ul(s.el)}<h4>Essen</h4>${ul(s.fo)}${Object.keys(s.ot).length ? '<h4>Sonstige Buffs</h4>' + ul(s.ot) : ''}${casts(s.ca) || '<h4>Tränke, Runen, Steine</h4><p style="margin:0">keine benutzt</p>'}</div>
+    <div class="det">${detail(s)}</div>
   </div>`).join('');
+
+  // Consumables-Liste
+  $('cons').innerHTML = GROUPS.map(([cat, label, kind]) => {
+    const its = Object.values(items).filter(it => it.cat === cat).sort((a, b) => b.total - a.total);
+    if (!its.length) return '';
+    const max = its[0].total, sum = its.reduce((s, it) => s + it.total, 0);
+    return `<div class="grp"><h3>${label}<span>${sum}× ${kind === 'buff' ? 'aktiv' : 'benutzt'}</span></h3>` + its.map(it => {
+      const who = Object.entries(it.who).sort((a, b) => b[1] - a[1]);
+      return `<div class="it"><span class="nm">${esc(it.name)}</span><span class="track"><i style="width:${it.total / max * 100}%"></i></span>
+        <span class="ct">${it.total}× · ${who.length} Spieler</span>
+        <div class="who">${who.map(([n, v]) => `<div>${esc(n)} <b>${v}×</b></div>`).join('')}</div></div>`;
+    }).join('') + '</div>';
+  }).join('') || '<p class="hint">Keine Consumables in den gewählten Pulls.</p>';
 
   // Matrix pro Boss
   const cell = x => {
     if (!x || !x.inInfo) return '<span class="hint">–</span>';
-    const used = Object.keys(x.casts).some(k => /^(potion|stone|rune)/.test(k));
     const b = (on, l, cls, tip) => `<b class="${on ? cls : 'off'}" title="${esc(tip)}">${l}</b>`;
-    return `<span class="c">${b(x.cats.flask.length, 'F', 'on-f', x.cats.flask.join(', ') || 'kein Fläschchen')}${b(x.cats.elixir.length, 'E', 'on-e', x.cats.elixir.join(', ') || 'kein Elixier')}${b(x.cats.food.length, 'S', 'on-s', x.cats.food.join(', ') || 'kein Essen')}${b(x.weaponBuff, 'W', 'on-w', x.weaponBuff ? 'Waffenbuff' : 'kein Waffenbuff')}${b(used, 'T', 'on-t', Object.entries(x.casts).map(([k, v]) => k.replace(/^\w+\|/, '') + ' ×' + v).join(', ') || 'nichts benutzt')}</span>`;
+    return `<span class="c">${b(x.cats.flask.length, 'F', 'on-f', x.cats.flask.join(', ') || 'kein Fläschchen')}${b(x.cats.elixir.length, 'E', 'on-e', x.cats.elixir.join(', ') || 'kein Elixier')}${b(x.cats.food.length, 'S', 'on-s', x.cats.food.join(', ') || 'kein Essen')}${b(x.weaponBuff, 'W', 'on-w', (x.weaponNames || []).join(', ') || 'kein Waffenbuff')}${b(used(x), 'T', 'on-t', Object.entries(x.casts).map(([k, v]) => k.slice(k.indexOf('|') + 1) + ' ×' + v).join(', ') || 'nichts benutzt')}</span>`;
   };
   $('matrix').innerHTML = `<thead><tr><th class="name">Spieler</th>${act.map(({ p }) => `<th>${esc(p.name)}<br><span class="${p.success ? 'k' : 'w'}">${p.success ? 'Kill' : 'Wipe'}</span></th>`).join('')}</tr></thead><tbody>` +
     list.map(s => `<tr><td class="name">${esc(s.name)}</td>${act.map(({ p }) => `<td>${cell(p.players[s.g])}</td>`).join('')}</tr>`).join('') + '</tbody>';
@@ -642,9 +716,7 @@ function render() {
   const lines = [`Consumables-Check (${act.length} Bosspulls)`, ''];
   const miss = (label, key) => {
     const m = list.filter(s => s[key] < s.n).sort((a, b) => a[key] / a.n - b[key] / b.n);
-    lines.push(label + ':');
-    lines.push(m.length ? m.map(s => `  ${s.name}: ${s[key]}/${s.n}`).join('\n') : '  alle vollständig');
-    lines.push('');
+    lines.push(label + ':', m.length ? m.map(s => `  ${s.name}: ${s[key]}/${s.n}`).join('\n') : '  alle vollständig', '');
   };
   miss('Ohne Fläschchen gepullt', 'f'); miss('Ohne Elixier gepullt', 'e'); miss('Ohne Essen gepullt', 'food'); miss('Ohne Waffenbuff gepullt', 'w');
   const none = list.filter(s => s.t === 0).map(s => s.name);
@@ -696,7 +768,9 @@ d.addEventListener('drop', e => e.dataTransfer.files[0] && load(e.dataTransfer.f
 ['raid', 'wipes', 'short'].forEach(id => $(id).addEventListener('change', () => { off.clear(); render(); }));
 $('pulls').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const i = +b.dataset.i; off.has(i) ? off.delete(i) : off.add(i); render(); });
 $('rank').addEventListener('click', e => { if (e.target.closest('.det')) return; const r = e.target.closest('.row'); if (r) r.classList.toggle('open'); });
-const tabs = ['rank', 'boss', 'miss'];
+const tabs = ['rank', 'cons', 'boss', 'miss'];
+wIds.forEach(k => $('w-' + k).addEventListener('input', () => data && render()));
+$('cons').addEventListener('click', e => { const r = e.target.closest('.it'); if (r && !e.target.closest('.who')) r.classList.toggle('open'); });
 tabs.forEach(t => $('t-' + t).addEventListener('click', () => tabs.forEach(u => { $('t-' + u).setAttribute('aria-selected', u === t); $('p-' + u).hidden = u !== t; })));
 $('copy').addEventListener('click', async () => {
   try { await navigator.clipboard.writeText($('misstext').value); $('copy').textContent = 'Kopiert'; }
