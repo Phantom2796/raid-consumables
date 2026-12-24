@@ -1,0 +1,674 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Raid-Consumables-Check</title>
+<meta name="claude:search" content="Ein Werkzeug für World of Warcraft: Man fügt einen Warcraft-Logs-Report-Link ein oder zieht die Kampflog-Datei eines Raidabends hinein und sieht für jeden Bosskampf, welcher Spieler Fläschchen, Elixiere, Essen, Waffenbuffs, Tränke, Runen und Gesundheitssteine benutzt hat. Die Auswertung läuft im Browser, zeigt eine Rangliste mit Punkten, eine Matrix pro Boss und eine kopierbare Fehlt-Liste. Ähnlich einer Consumable-Auswertung von Warcraft Logs.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Inter:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0f1418);--panel:light-dark(#f1f5f3,#172026);--line:light-dark(#d6dfdb,#26323a);--ink:light-dark(#121a1e,#e8eef0);--mute:light-dark(#5b6870,#93a3ab);--ok:light-dark(#178a4c,#3ccf7a);--mid:light-dark(#b8860b,#e0b341);--bad:light-dark(#c62f3b,#ff5a66);--acc:light-dark(#6d3fd8,#a98bff)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:"Barlow Condensed",Inter,sans-serif;font-weight:700;line-height:1.05;margin:0}
+.band{padding:clamp(24px,4vw,56px) max(5vw,16px)}.wrap{max-width:1240px;margin:0 auto}
+button,select,input{font:inherit;color:inherit}button{cursor:pointer}:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.scroll{overflow-x:auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{background:linear-gradient(160deg,#1b3a2c,#0f1418 70%);color:#eef4f1}
+.top h1{font-size:clamp(34px,5vw,52px)}
+.top p{max-width:62ch;color:#b9cbc2;margin:10px 0 0}
+#wcl{margin-top:24px}#wcl label{font-weight:600;display:block;margin-bottom:6px}
+.go{display:flex;gap:8px;flex-wrap:wrap}.go input{flex:1 1 260px;min-height:48px;padding:0 14px;border-radius:10px;border:1px solid #3c5a4b;background:#0b1512;color:#eef4f1;font-size:16px}
+#run{min-height:48px;padding:0 24px;border:0;border-radius:10px;background:#3ccf7a;color:#08140d;font-weight:600}
+#who{display:block;margin-top:6px;font-size:14px;color:#b9cbc2}#who button{background:none;border:0;color:#8fe3b3;text-decoration:underline;padding:0;font-size:14px}
+#drop{margin-top:18px;border:2px dashed #3ccf7a;border-radius:14px;padding:clamp(22px,4vw,44px);text-align:center;background:rgba(60,207,122,.07);transition:background .2s}
+#drop.over{background:rgba(60,207,122,.2)}
+#drop strong{display:block;font-size:18px}
+#drop span{color:#b9cbc2;font-size:15px}
+#pick{margin-top:14px;min-height:44px;padding:0 22px;border:0;border-radius:10px;background:#3ccf7a;color:#08140d;font-weight:600}
+#bar{height:8px;border-radius:4px;background:rgba(255,255,255,.12);margin-top:18px;overflow:hidden;display:none}
+#bar i{display:block;height:100%;width:0;background:#3ccf7a}
+#status{min-height:1.5em;margin-top:8px;color:#b9cbc2;font-size:15px}
+</style>
+<header class="band top"><div class="wrap">
+  <h1>Raid-Consumables-Check</h1>
+  <p>Füg den Warcraft-Logs-Link des Abends ein oder zieh die Kampflog-Datei rein. Ausgewertet werden nur Bosskämpfe: wer mit Fläschchen, Elixier, Essen und Waffenbuff gepullt hat und wer Tränke, Runen und Gesundheitssteine benutzt hat.</p>
+  <form id="wcl">
+    <label for="link">Warcraft-Logs-Report</label>
+    <div class="go"><input id="link" type="url" placeholder="https://forever.warcraftlogs.com/reports/…" autocomplete="off"><button id="run" type="submit">Auswerten</button></div>
+    <span id="who"></span>
+  </form>
+  <div id="drop">
+    <strong>Oder: WoWCombatLog-….txt hier ablegen</strong>
+    <span>Zu finden unter World of Warcraft\_forever_\Logs. Die Datei bleibt auf deinem PC.</span><br>
+    <button id="pick" type="button">Datei auswählen</button>
+    <input id="file" type="file" accept=".txt" hidden>
+  </div>
+  <div id="bar"><i></i></div>
+  <div id="status"></div>
+</div></header>
+
+<style>
+#res{display:none}
+.ctl{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;margin-bottom:18px}
+.ctl label{display:flex;gap:8px;align-items:center;min-height:44px}
+.ctl select{min-height:44px;padding:0 10px;border-radius:8px;border:1px solid var(--line);background:var(--panel);font-size:16px;max-width:100%}
+.ctl input[type=checkbox]{width:20px;height:20px;accent-color:var(--ok)}
+#pulls{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px}
+#pulls button{min-height:40px;padding:4px 12px;border-radius:20px;border:1px solid var(--line);background:var(--panel);font-size:14px;text-align:left}
+#pulls button[aria-pressed=false]{opacity:.45;text-decoration:line-through}
+#pulls b{font-weight:600}.k{color:var(--ok)}.w{color:var(--bad)}
+.hint{color:var(--mute);font-size:14px;margin:0}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin:26px 0 18px;overflow-x:auto}
+.tabs button{min-height:44px;padding:0 16px;border:0;background:none;border-bottom:3px solid transparent;font-weight:600;color:var(--mute);flex:none}
+.tabs button[aria-selected=true]{color:var(--ink);border-color:var(--ok)}
+</style>
+<main id="res" class="band"><div class="wrap">
+  <h2 id="head" style="font-size:clamp(30px,4vw,44px)"></h2>
+  <p id="sub" class="hint" style="margin:6px 0 20px"></p>
+  <div class="ctl">
+    <label for="raid">Raid <select id="raid"></select></label>
+    <label><input type="checkbox" id="wipes" checked> Wipes mitzählen</label>
+    <label><input type="checkbox" id="short" checked> Pulls unter 15 s ignorieren</label>
+  </div>
+  <div id="pulls"></div>
+  <p class="hint">Einzelne Pulls per Klick ein- oder ausschalten.</p>
+
+  <div class="tabs" role="tablist">
+    <button role="tab" id="t-rank" aria-selected="true">Rangliste</button>
+    <button role="tab" id="t-boss" aria-selected="false">Pro Boss</button>
+    <button role="tab" id="t-miss" aria-selected="false">Fehlt-Liste</button>
+  </div>
+
+<style>
+.row{display:grid;grid-template-columns:28px minmax(120px,1.2fr) minmax(80px,2fr) 44px;gap:10px;align-items:center;padding:9px 4px;border-bottom:1px solid var(--line);cursor:pointer}
+.row:hover{background:var(--panel)}
+.row .n{color:var(--mute);font-size:14px;text-align:right}
+.row .nm{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.track{height:14px;border-radius:7px;background:var(--panel)}.track i{display:block;height:100%;border-radius:7px}
+.row .s{font-weight:700;text-align:right;font-variant-numeric:tabular-nums}
+.chips{grid-column:2/-1;display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--mute)}
+.chips em{font-style:normal;font-weight:600}
+.det{grid-column:1/-1;display:none;background:var(--panel);border-radius:10px;padding:12px 16px;margin-top:6px;font-size:14px;cursor:auto}
+.row.open .det{display:block}
+.det h4{margin:8px 0 2px;font-size:13px;color:var(--mute);font-weight:600}
+.det ul{margin:0;padding-left:18px}
+.legend{font-size:13px;color:var(--mute);margin-bottom:10px}
+@media(max-width:600px){.row{grid-template-columns:22px minmax(0,1fr) 40px}.row .track{grid-column:2/-1;grid-row:2}}
+</style>
+  <section id="p-rank">
+    <p class="legend">Punkte von 100 pro Bosspull: Fläschchen beim Pull 40, Elixier beim Pull 30, Trank, Rune oder Gesundheitsstein benutzt 20, Waffenbuff 10. Klick auf einen Spieler zeigt Details.</p>
+    <div id="rank"></div>
+  </section>
+
+<style>
+#p-boss table{border-collapse:collapse;font-size:13px}
+#p-boss th,#p-boss td{border-bottom:1px solid var(--line);padding:6px 6px;text-align:center;white-space:nowrap}
+#p-boss th{font-weight:600;vertical-align:bottom;max-width:90px;white-space:normal;line-height:1.2}
+#p-boss td.name,#p-boss th.name{text-align:left;position:sticky;left:0;background:var(--bg);font-weight:600}
+.c{display:inline-flex;gap:2px}.c b{display:inline-block;width:18px;height:18px;border-radius:4px;font-size:11px;line-height:18px;color:#fff}
+.on-f{background:var(--ok)}.on-e{background:#2f8fd8}.on-s{background:var(--mid)}.on-w{background:#8a6d4b}.on-t{background:var(--acc)}.off{background:var(--bad);opacity:.85}
+</style>
+  <section id="p-boss" hidden>
+    <p class="legend">F = Fläschchen, E = Elixier, S = Essen (Satt), W = Waffenbuff, T = Trank/Rune/Stein benutzt. Rot heißt: fehlt.</p>
+    <div class="scroll"><table id="matrix"></table></div>
+  </section>
+
+<style>
+#misstext{width:100%;min-height:260px;border-radius:10px;border:1px solid var(--line);background:var(--panel);padding:12px;font:14px/1.5 ui-monospace,Consolas,monospace;resize:vertical}
+#copy{min-height:44px;padding:0 20px;border:0;border-radius:10px;background:var(--ok);color:#08140d;font-weight:600;margin-bottom:10px}
+</style>
+  <section id="p-miss" hidden>
+    <button id="copy" type="button">Für Discord kopieren</button>
+    <textarea id="misstext" readonly></textarea>
+  </section>
+</div></main>
+
+<script>
+// Kampflog-Parser: Consumables bei Bosskämpfen
+(function (root) {
+  // Fläschchen (Buff-IDs)
+  const FLASK = new Set([17626, 17627, 17628, 17629, 1293740, 1293741, 1293742, 1293743]);
+  // Elixiere (Buff-IDs)
+  const ELIXIR = new Set([17538, 17539, 11405, 11474, 7844, 3223, 11348, 11390, 17535, 26276, 11334,
+    1250920, 1250931, 1250940, 1250944, 1250972, 1250986]);
+  // Sonstige Buffs (Juju, Feuerwasser, Rum ...)
+  const OTHER = new Set([16323, 16329, 17038, 25804, 10667, 10668, 10669, 16322, 16325, 16326, 16327]);
+  // Essen ("Satt")
+  const FOOD = new Set([1248420, 1248421, 1248422, 1249520, 1249523, 1249927]);
+  // Keine Consumables
+  const IGNORE = new Set([1243969]);
+  // Namen, falls im Log nicht vorhanden
+  const NAMES = {
+    16323: 'Kraft des Juju', 16329: 'Juju-Macht', 1248420: 'Satt (Beweglichkeit)', 1248421: 'Satt (Intelligenz)',
+    1248422: 'Satt (Stärke)', 1249520: 'Satt (Zauberschaden)', 1249523: 'Satt (Krit)', 1249927: 'Satt (Heilung)',
+    17626: 'Fläschchen der Titanen', 17627: 'Destillierte Weisheit', 17628: 'Oberste Macht', 17629: 'Chromatischer Widerstand',
+    17538: 'Elixier des Mungos', 17539: 'Großes Arkanelixier', 11405: 'Elixier der Riesen', 11474: 'Elixier der Schattenmacht',
+    7844: 'Elixier der Feuermacht', 11348: 'Elixier der großen Verteidigung', 3223: 'Trollblutelixier',
+    17038: 'Feuerwasser der Winterfelle', 1250920: 'Elixier der Phalanx', 1250931: 'Elixier der großen Seelenstärke',
+    1250940: 'Elixier der Eule', 1250944: 'Geringes Magierblutelixier', 1250972: 'Elixier der Naturmacht', 1250986: 'Elixier des Grizzlybären',
+    1293740: 'Fläschchen der natürlichen Genauigkeit', 1293741: 'Fläschchen der natürlichen Aggression', 25804: 'Schwarzer Rumsey Rum'
+  };
+
+  function classifyAura(id, name) {
+    if (IGNORE.has(id)) return null;
+    if (FLASK.has(id)) return 'flask';
+    if (ELIXIR.has(id)) return 'elixir';
+    if (OTHER.has(id)) return 'other';
+    if (FOOD.has(id)) return 'food';
+    const n = (name || '').toLowerCase();
+    if (n.startsWith('fläschchen') || n.startsWith('flask') || n.startsWith('supreme power') || n.startsWith('distilled wisdom')) return 'flask';
+    if (n.includes('elixier') || n.includes('elixir')) return 'elixir';
+    if (n === 'satt' || n === 'wohlgenährt' || n === 'well fed') return 'food';
+    if (n.includes('juju') || n.includes('r.o.i.d.s')) return 'other';
+    return null;
+  }
+
+  function classifyCast(name) {
+    const n = (name || '').toLowerCase();
+    if (n.includes('trank') || n.includes('potion')) return 'potion';
+    if (n.includes('gesundheitsstein') || n.includes('healthstone')) return 'stone';
+    if (n.endsWith('rune') || n.includes('rune ')) return 'rune';
+    if (n.includes('dynamit') || n.includes('dynamite') || n.includes('sapper') || n.includes('grenade') || n.includes('sprengladung') || n.includes('granate') || n.includes('bombe')) return 'explosive';
+    return null;
+  }
+
+  // "12/23/2026 19:57:58.8421" -> ms
+  function ts(s) {
+    const mo = +s.slice(0, 2), d = +s.slice(3, 5), y = +s.slice(6, 10);
+    const sp = s.indexOf(' ');
+    const t = s.slice(sp + 1).split(':');
+    return Date.UTC(y, mo - 1, d, +t[0], +t[1]) + Math.round(parseFloat(t[2]) * 1000);
+  }
+
+  // Felder mit Anführungszeichen trennen (nur die ersten n)
+  function splitFields(s, n) {
+    const out = []; let i = 0;
+    while (i <= s.length && out.length < n) {
+      if (s[i] === '"') {
+        const j = s.indexOf('"', i + 1);
+        out.push(s.slice(i + 1, j)); i = j + 2;
+      } else {
+        let j = s.indexOf(',', i); if (j < 0) j = s.length;
+        out.push(s.slice(i, j)); i = j + 1;
+      }
+    }
+    return out;
+  }
+
+  // Top-Level-Felder einer COMBATANT_INFO-Zeile (Klammertiefe beachten)
+  function topFields(s) {
+    const out = []; let depth = 0, start = 0;
+    for (let i = 0; i < s.length; i++) {
+      const c = s[i];
+      if (c === '[' || c === '(') depth++;
+      else if (c === ']' || c === ')') depth--;
+      else if (c === ',' && depth === 0) { out.push(s.slice(start, i)); start = i + 1; }
+    }
+    out.push(s.slice(start));
+    return out;
+  }
+
+  function innerItems(s) { // "[(a),(b)]" -> ["(a)","(b)"]
+    return topFields(s.slice(1, -1)).filter(x => x.length);
+  }
+
+  function parseCombatant(body) {
+    const f = topFields(body);
+    const guid = f[1];
+    const br = f.filter(x => x.startsWith('['));
+    // [Talente], [Ausrüstung], [Auren]
+    const gear = br[1] ? innerItems(br[1]) : [];
+    const auras = br[2] ? br[2].slice(1, -1).split(',') : [];
+    const auraIds = [];
+    for (let k = 0; k + 1 < auras.length; k += 3) {
+      const id = parseInt(auras[k + 1], 10);
+      if (id) auraIds.push(id);
+    }
+    const weapon = [];
+    [15, 16].forEach(slot => {
+      const it = gear[slot];
+      if (!it) return;
+      const p = topFields(it.slice(1, -1));
+      if (+p[0] === 0) return;
+      const ench = p[2] ? p[2].slice(1, -1).split(',') : [];
+      const tmp = parseInt(ench[1], 10);
+      weapon.push({ slot, item: +p[0], temp: tmp || 0 });
+    });
+    return { guid, auraIds, weapon };
+  }
+
+  function createParser() {
+    const names = {};      // GUID -> Name
+    const spellNames = {}; // Spell-ID -> Name
+    const pulls = [];
+    let cur = null, zone = '';
+    const recent = [];     // Consumables kurz vor dem Pull
+    let lines = 0;
+
+    function addCast(pull, guid, cat, sname) {
+      const pl = pull.players[guid] || (pull.players[guid] = { auras: [], weapon: [], casts: {}, inInfo: false });
+      const key = cat + '|' + sname;
+      pl.casts[key] = (pl.casts[key] || 0) + 1;
+    }
+
+    function line(l) {
+      lines++;
+      const sep = l.indexOf('  ');
+      if (sep < 0) return;
+      const body = l.slice(sep + 2);
+      const c = body.indexOf(',');
+      const ev = body.slice(0, c);
+      switch (ev) {
+        case 'ZONE_CHANGE': {
+          zone = splitFields(body, 4)[2] || zone;
+          return;
+        }
+        case 'ENCOUNTER_START': {
+          const f = splitFields(body, 7);
+          const t = ts(l.slice(0, sep));
+          cur = { encId: +f[1], name: f[2], difficulty: +f[3], size: +f[4], instance: +f[5], zone, date: l.slice(0, 10), start: t, end: t, success: false, duration: 0, players: {} };
+          pulls.push(cur);
+          // Vorab-Tränke (bis 5 s vor dem Pull)
+          for (const r of recent) if (t - r.t <= 5000) addCast(cur, r.guid, r.cat, r.name);
+          recent.length = 0;
+          return;
+        }
+        case 'ENCOUNTER_END': {
+          if (!cur) return;
+          const f = splitFields(body, 8);
+          cur.success = f[5] === '1';
+          cur.duration = +f[6];
+          cur.end = ts(l.slice(0, sep));
+          cur = null;
+          return;
+        }
+        case 'COMBATANT_INFO': {
+          if (!cur) return;
+          const ci = parseCombatant(body);
+          const pl = cur.players[ci.guid] || (cur.players[ci.guid] = { auras: [], weapon: [], casts: {}, inInfo: false });
+          pl.inInfo = true; pl.auras = ci.auraIds; pl.weapon = ci.weapon;
+          return;
+        }
+        case 'SPELL_CAST_SUCCESS':
+        case 'SPELL_AURA_APPLIED': {
+          const f = splitFields(body, 12);
+          const src = f[1];
+          if (src && src.startsWith('Player-') && !names[src]) names[src] = f[2];
+          const id = +f[9];
+          if (id && !spellNames[id]) spellNames[id] = f[10];
+          // Buff kurz nach dem Pull (bis 10 s) zählt mit
+          if (ev === 'SPELL_AURA_APPLIED' && cur && f[5] && f[5].startsWith('Player-') && classifyAura(id, f[10])) {
+            if (ts(l.slice(0, sep)) - cur.start <= 10000) {
+              const pl = cur.players[f[5]] || (cur.players[f[5]] = { auras: [], weapon: [], casts: {}, inInfo: false });
+              pl.auras.push(id);
+            }
+          }
+          if (ev === 'SPELL_CAST_SUCCESS' && src && src.startsWith('Player-')) {
+            const cat = classifyCast(f[10]);
+            if (!cat) return;
+            if (cur) addCast(cur, src, cat, f[10]);
+            else {
+              const t = ts(l.slice(0, sep));
+              recent.push({ t, guid: src, cat, name: f[10] });
+              if (recent.length > 200) recent.splice(0, 100);
+            }
+          }
+          return;
+        }
+      }
+    }
+
+    function finish() {
+      // Auren auswerten
+      for (const p of pulls) {
+        for (const guid in p.players) {
+          const pl = p.players[guid];
+          const cats = { flask: [], elixir: [], food: [], other: [] };
+          for (const id of new Set(pl.auras)) {
+            const nm = NAMES[id] || spellNames[id] || ('#' + id);
+            const c = classifyAura(id, spellNames[id]);
+            if (c) cats[c].push(nm);
+          }
+          pl.cats = cats;
+          pl.weaponBuff = pl.weapon.some(w => w.temp > 0);
+        }
+      }
+      return { names, pulls, lines };
+    }
+
+    return { line, finish };
+  }
+
+  root.CLParser = { createParser, classifyAura, classifyCast, NAMES };
+  if (typeof module !== 'undefined') module.exports = root.CLParser;
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+<script>
+// Warcraft-Logs-Anbindung (PKCE, öffentlicher Client)
+(function (root) {
+  const CID = '01a2a801-a6fb-73e1-a385-ab622b9b30f5';
+  const AUTH = 'https://www.warcraftlogs.com/oauth/authorize';
+  const TOKEN = 'https://www.warcraftlogs.com/oauth/token';
+  const HOME = 'https://phantom2796.github.io/raid-consumables/';
+  const KEY = 'rcc-wcl-token';
+
+  const b64url = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const rand = n => b64url(crypto.getRandomValues(new Uint8Array(n)));
+  const store = {
+    get(k) { try { return localStorage.getItem(k); } catch (_) { return null; } },
+    set(k, v) { try { localStorage.setItem(k, v); } catch (_) {} },
+    del(k) { try { localStorage.removeItem(k); } catch (_) {} }
+  };
+
+  // Nur auf der GitHub-Seite möglich (Redirect-Adresse)
+  const onHome = () => location.origin + location.pathname === HOME;
+
+  function token() {
+    try {
+      const t = JSON.parse(store.get(KEY) || 'null');
+      return t && t.exp > Date.now() ? t.access : null;
+    } catch (_) { return null; }
+  }
+
+  async function login(link) {
+    const verifier = rand(48);
+    const challenge = b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
+    const state = rand(16);
+    store.set('rcc-pkce', JSON.stringify({ verifier, state, link }));
+    const q = new URLSearchParams({ client_id: CID, code_challenge: challenge, code_challenge_method: 'S256', state, redirect_uri: HOME, response_type: 'code' });
+    location.href = AUTH + '?' + q;
+  }
+
+  // Rückkehr von Warcraft Logs: Code gegen Token tauschen
+  async function callback() {
+    const q = new URLSearchParams(location.search);
+    if (!q.get('code')) return null;
+    history.replaceState(null, '', location.pathname);
+    let saved;
+    try { saved = JSON.parse(store.get('rcc-pkce') || 'null'); } catch (_) { saved = null; }
+    store.del('rcc-pkce');
+    if (!saved || saved.state !== q.get('state')) throw new Error('Anmeldung abgelaufen, bitte noch einmal versuchen.');
+    const r = await fetch(TOKEN, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ grant_type: 'authorization_code', client_id: CID, code_verifier: saved.verifier, redirect_uri: HOME, code: q.get('code') })
+    });
+    const j = await r.json();
+    if (!j.access_token) throw new Error('Anmeldung fehlgeschlagen: ' + (j.error_description || j.error || r.status));
+    store.set(KEY, JSON.stringify({ access: j.access_token, exp: Date.now() + (j.expires_in || 3600) * 1000 - 60000 }));
+    return saved.link || '';
+  }
+
+  function logout() { store.del(KEY); }
+
+  // Link zerlegen: Host + Report-Code
+  function parseLink(s) {
+    const m = String(s).match(/https?:\/\/(?:([a-z]+)\.)?warcraftlogs\.com\/reports\/([A-Za-z0-9]+)/);
+    if (m) return { host: 'https://' + (m[1] || 'www') + '.warcraftlogs.com', code: m[2] };
+    const c = String(s).trim();
+    if (/^[A-Za-z0-9]{16}$/.test(c)) return { host: 'https://forever.warcraftlogs.com', code: c };
+    return null;
+  }
+
+  async function gql(host, query, variables) {
+    const r = await fetch(host + '/api/v2/user', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token() },
+      body: JSON.stringify({ query, variables })
+    });
+    if (r.status === 401) { logout(); throw new Error('AUTH'); }
+    const j = await r.json().catch(() => null);
+    if (!j) throw new Error('Warcraft Logs antwortet nicht (' + r.status + ').');
+    if (j.errors) throw new Error(j.errors.map(e => e.message).join('; '));
+    return j.data;
+  }
+
+  // Alle Seiten eines events()-Aufrufs holen
+  async function events(host, code, args) {
+    const out = [];
+    let start = args.startTime;
+    for (let guard = 0; guard < 200 && start != null; guard++) {
+      const d = await gql(host, `query($c:String!,$s:Float!,$e:Float!,$f:[Int]){reportData{report(code:$c){events(dataType:${args.type},hostilityType:Friendlies,startTime:$s,endTime:$e,fightIDs:$f,limit:10000){data nextPageTimestamp}}}}`,
+        { c: code, s: start, e: args.endTime, f: args.fights || null });
+      const ev = d.reportData.report.events;
+      out.push(...ev.data);
+      start = ev.nextPageTimestamp;
+    }
+    return out;
+  }
+
+  async function fetchReport(link, progress) {
+    const p = parseLink(link);
+    if (!p) throw new Error('Das sieht nicht wie ein Warcraft-Logs-Link aus.');
+    progress('Lade Report …');
+    const d = await gql(p.host, `query($c:String!){reportData{report(code:$c){title startTime endTime zone{name}
+      fights(killType:Encounters){id encounterID name kill startTime endTime}
+      masterData{actors(type:"Player"){id name server} abilities{gameID name}}}}}`, { c: p.code });
+    const rep = d.reportData.report;
+    if (!rep) throw new Error('Report nicht gefunden. Ist er privat?');
+    const ab = {};
+    for (const a of rep.masterData.abilities || []) ab[a.gameID] = a.name;
+    const names = {};
+    for (const a of rep.masterData.actors || []) names[a.id] = a.name;
+    const fights = rep.fights || [];
+    if (!fights.length) return { names, pulls: [], title: rep.title };
+    const date = new Date(rep.startTime).toLocaleDateString('de-DE');
+    const zone = rep.zone ? rep.zone.name : rep.title;
+    const end = rep.endTime - rep.startTime;
+
+    progress('Lade Buffs beim Pull …');
+    const ci = await events(p.host, p.code, { type: 'CombatantInfo', startTime: 0, endTime: end, fights: fights.map(f => f.id) });
+
+    const pulls = fights.map(f => ({ encId: f.encounterID, name: f.name, zone, date, start: f.startTime, end: f.endTime, success: !!f.kill, duration: f.endTime - f.startTime, players: {}, fid: f.id }));
+    const byId = Object.fromEntries(pulls.map(x => [x.fid, x]));
+    const { classifyAura, classifyCast, NAMES } = root.CLParser;
+
+    for (const e of ci) {
+      const pull = byId[e.fight];
+      if (!pull) continue;
+      const cats = { flask: [], elixir: [], food: [], other: [] };
+      for (const a of e.auras || []) {
+        const id = a.ability;
+        const nm = NAMES[id] || a.name || ab[id] || ('#' + id);
+        const c = classifyAura(id, a.name || ab[id]);
+        if (c && !cats[c].includes(nm)) cats[c].push(nm);
+      }
+      const gear = e.gear || [];
+      const weaponBuff = [15, 16].some(s => gear[s] && gear[s].temporaryEnchant);
+      pull.players[e.sourceID] = { inInfo: true, cats, weaponBuff, casts: {} };
+    }
+
+    // Tränke, Runen, Steine (5 s vor dem Pull bis Ende)
+    let i = 0;
+    for (const pull of pulls) {
+      progress(`Lade Tränke und Runen … ${++i}/${pulls.length}`);
+      const cs = await events(p.host, p.code, { type: 'Casts', startTime: Math.max(0, pull.start - 5000), endTime: pull.end });
+      for (const e of cs) {
+        if (e.type !== 'cast') continue;
+        const pl = pull.players[e.sourceID];
+        if (!pl) continue;
+        const nm = ab[e.abilityGameID] || '';
+        const cat = classifyCast(nm);
+        if (!cat) continue;
+        const k = cat + '|' + nm;
+        pl.casts[k] = (pl.casts[k] || 0) + 1;
+      }
+    }
+    return { names, pulls, title: rep.title };
+  }
+
+  root.WCL = { login, callback, logout, token, parseLink, fetchReport, onHome, HOME };
+})(window);
+
+</script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const short = n => n.replace(/-(PvP|Normal|RP|RPPvP|Hardcore)-(EU|US|KR|TW)$/i, '');
+let data = null, off = new Set();
+
+// Datei einlesen (Streaming, auch bei 200+ MB)
+async function load(file) {
+  $('bar').style.display = 'block';
+  $('status').textContent = 'Lese ' + file.name + ' …';
+  const p = CLParser.createParser();
+  const reader = file.stream().pipeThrough(new TextDecoderStream()).getReader();
+  let rest = '', done = 0, last = 0;
+  for (;;) {
+    const { value, done: end } = await reader.read();
+    if (end) break;
+    done += value.length;
+    const parts = (rest + value).split('\n');
+    rest = parts.pop();
+    for (const l of parts) p.line(l.endsWith('\r') ? l.slice(0, -1) : l);
+    const pct = Math.min(99, done / file.size * 100);
+    if (pct - last > 1) { last = pct; $('bar').firstChild.style.width = pct + '%'; $('status').textContent = Math.round(pct) + ' % gelesen'; await new Promise(r => setTimeout(r)); }
+  }
+  if (rest) p.line(rest);
+  show(p.finish(), 'Keine Bosskämpfe in dieser Datei gefunden. Ist die erweiterte Kampfprotokollierung an?');
+}
+
+function show(d, empty) {
+  data = d;
+  $('bar').style.display = 'block';
+  $('bar').firstChild.style.width = '100%';
+  if (!data.pulls.length) { $('status').textContent = empty; return; }
+  $('status').textContent = data.pulls.length + ' Bosspulls gefunden.';
+  // Raids nach Datum + Gebiet
+  const raids = [...new Set(data.pulls.map(p => p.date + ' · ' + p.zone))];
+  $('raid').innerHTML = ['Alle Raids', ...raids].map((r, i) => `<option value="${i ? esc(r) : ''}">${esc(r)}</option>`).join('');
+  $('raid').value = raids.length > 1 ? '' : raids[0];
+  off.clear();
+  $('res').style.display = 'block';
+  render();
+  $('res').scrollIntoView({ behavior: 'smooth' });
+}
+
+function pullsInRaid() {
+  const r = $('raid').value;
+  return data.pulls.map((p, i) => ({ p, i })).filter(({ p }) => !r || (p.date + ' · ' + p.zone) === r)
+    .filter(({ p }) => ($('wipes').checked || p.success) && (!$('short').checked || p.duration >= 15000));
+}
+
+function render() {
+  const all = pullsInRaid();
+  const act = all.filter(x => !off.has(x.i));
+  const kills = act.filter(x => x.p.success).length;
+  $('head').textContent = act.length ? `${act.length} Bosspulls ausgewertet` : 'Keine Pulls ausgewählt';
+  $('sub').textContent = `${kills} Kills, ${act.length - kills} Wipes`;
+  $('pulls').innerHTML = all.map(({ p, i }) =>
+    `<button type="button" data-i="${i}" aria-pressed="${!off.has(i)}"><b>${esc(p.name)}</b> <span class="${p.success ? 'k' : 'w'}">${p.success ? 'Kill' : 'Wipe'}</span> · ${Math.round(p.duration / 1000)} s</button>`).join('');
+
+  // Spieler sammeln
+  const st = {};
+  for (const { p } of act) for (const g in p.players) {
+    const x = p.players[g];
+    if (!x.inInfo) continue;
+    const s = st[g] || (st[g] = { g, name: short(data.names[g] || g), n: 0, f: 0, e: 0, food: 0, w: 0, t: 0, score: 0, fl: {}, el: {}, fo: {}, ot: {}, ca: {} });
+    s.n++;
+    const c = x.cats, used = Object.keys(x.casts).some(k => /^(potion|stone|rune)/.test(k));
+    if (c.flask.length) s.f++;
+    if (c.elixir.length) s.e++;
+    if (c.food.length) s.food++;
+    if (x.weaponBuff) s.w++;
+    if (used) s.t++;
+    s.score += (c.flask.length ? 40 : 0) + (c.elixir.length ? 30 : 0) + (used ? 20 : 0) + (x.weaponBuff ? 10 : 0);
+    const add = (o, arr) => arr.forEach(n => o[n] = (o[n] || 0) + 1);
+    add(s.fl, c.flask); add(s.el, c.elixir); add(s.fo, c.food); add(s.ot, c.other);
+    for (const k in x.casts) s.ca[k] = (s.ca[k] || 0) + x.casts[k];
+  }
+  const list = Object.values(st).map(s => (s.score = Math.round(s.score / s.n), s)).sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
+  const col = v => v >= 85 ? 'var(--ok)' : v >= 65 ? 'var(--mid)' : 'var(--bad)';
+  const ul = o => { const e = Object.entries(o).sort((a, b) => b[1] - a[1]); return e.length ? '<ul>' + e.map(([k, v]) => `<li>${esc(k.replace(/^\w+\|/, ''))} (${v}×)</li>`).join('') + '</ul>' : '<p style="margin:0">–</p>'; };
+  const catLabel = { potion: 'Tränke', stone: 'Gesundheitssteine', rune: 'Runen', explosive: 'Sprengstoffe' };
+  const casts = o => Object.keys(catLabel).map(cat => { const sub = Object.fromEntries(Object.entries(o).filter(([k]) => k.startsWith(cat + '|'))); return Object.keys(sub).length ? `<h4>${catLabel[cat]}</h4>` + ul(sub) : ''; }).join('');
+  $('rank').innerHTML = list.map((s, i) => `<div class="row">
+    <span class="n">${i + 1}</span><span class="nm">${esc(s.name)}</span>
+    <span class="track"><i style="width:${s.score}%;background:${col(s.score)}"></i></span><span class="s">${s.score}</span>
+    <div class="chips"><span>Fläschchen <em>${s.f}/${s.n}</em></span><span>Elixier <em>${s.e}/${s.n}</em></span><span>Essen <em>${s.food}/${s.n}</em></span><span>Waffenbuff <em>${s.w}/${s.n}</em></span><span>Trank/Rune/Stein in <em>${s.t}/${s.n}</em> Pulls</span></div>
+    <div class="det"><h4>Fläschchen</h4>${ul(s.fl)}<h4>Elixiere</h4>${ul(s.el)}<h4>Essen</h4>${ul(s.fo)}${Object.keys(s.ot).length ? '<h4>Sonstige Buffs</h4>' + ul(s.ot) : ''}${casts(s.ca) || '<h4>Tränke, Runen, Steine</h4><p style="margin:0">keine benutzt</p>'}</div>
+  </div>`).join('');
+
+  // Matrix pro Boss
+  const cell = x => {
+    if (!x || !x.inInfo) return '<span class="hint">–</span>';
+    const used = Object.keys(x.casts).some(k => /^(potion|stone|rune)/.test(k));
+    const b = (on, l, cls, tip) => `<b class="${on ? cls : 'off'}" title="${esc(tip)}">${l}</b>`;
+    return `<span class="c">${b(x.cats.flask.length, 'F', 'on-f', x.cats.flask.join(', ') || 'kein Fläschchen')}${b(x.cats.elixir.length, 'E', 'on-e', x.cats.elixir.join(', ') || 'kein Elixier')}${b(x.cats.food.length, 'S', 'on-s', x.cats.food.join(', ') || 'kein Essen')}${b(x.weaponBuff, 'W', 'on-w', x.weaponBuff ? 'Waffenbuff' : 'kein Waffenbuff')}${b(used, 'T', 'on-t', Object.entries(x.casts).map(([k, v]) => k.replace(/^\w+\|/, '') + ' ×' + v).join(', ') || 'nichts benutzt')}</span>`;
+  };
+  $('matrix').innerHTML = `<thead><tr><th class="name">Spieler</th>${act.map(({ p }) => `<th>${esc(p.name)}<br><span class="${p.success ? 'k' : 'w'}">${p.success ? 'Kill' : 'Wipe'}</span></th>`).join('')}</tr></thead><tbody>` +
+    list.map(s => `<tr><td class="name">${esc(s.name)}</td>${act.map(({ p }) => `<td>${cell(p.players[s.g])}</td>`).join('')}</tr>`).join('') + '</tbody>';
+
+  // Fehlt-Liste
+  const lines = [`Consumables-Check (${act.length} Bosspulls)`, ''];
+  const miss = (label, key) => {
+    const m = list.filter(s => s[key] < s.n).sort((a, b) => a[key] / a.n - b[key] / b.n);
+    lines.push(label + ':');
+    lines.push(m.length ? m.map(s => `  ${s.name}: ${s[key]}/${s.n}`).join('\n') : '  alle vollständig');
+    lines.push('');
+  };
+  miss('Ohne Fläschchen gepullt', 'f'); miss('Ohne Elixier gepullt', 'e'); miss('Ohne Essen gepullt', 'food'); miss('Ohne Waffenbuff gepullt', 'w');
+  const none = list.filter(s => s.t === 0).map(s => s.name);
+  lines.push('Keinen Trank, keine Rune, keinen Gesundheitsstein benutzt:', none.length ? '  ' + none.join(', ') : '  niemand');
+  $('misstext').value = lines.join('\n');
+}
+
+// Warcraft Logs
+function who() {
+  $('who').innerHTML = WCL.token() ? 'Bei Warcraft Logs angemeldet · <button type="button" id="out">abmelden</button>' : (WCL.onHome() ? 'Beim ersten Mal wirst du kurz zu Warcraft Logs zur Anmeldung geschickt.' : 'Die Link-Auswertung geht nur auf ' + WCL.HOME + '. Hier funktioniert die Log-Datei.');
+  const o = $('out'); if (o) o.addEventListener('click', () => { WCL.logout(); who(); });
+}
+async function runLink(link) {
+  if (!WCL.parseLink(link)) { $('status').textContent = 'Das sieht nicht wie ein Warcraft-Logs-Link aus.'; return; }
+  if (!WCL.onHome()) { $('status').textContent = 'Die Link-Auswertung geht nur auf ' + WCL.HOME; return; }
+  if (!WCL.token()) { $('status').textContent = 'Weiter zur Anmeldung bei Warcraft Logs …'; return WCL.login(link); }
+  $('bar').style.display = 'block'; $('bar').firstChild.style.width = '30%';
+  try {
+    show(await WCL.fetchReport(link, t => $('status').textContent = t), 'In diesem Report sind keine Bosskämpfe.');
+  } catch (e) {
+    if (e.message === 'AUTH') { $('status').textContent = 'Anmeldung abgelaufen, weiter zu Warcraft Logs …'; return WCL.login(link); }
+    $('status').textContent = 'Fehler: ' + e.message;
+  }
+}
+$('wcl').addEventListener('submit', e => { e.preventDefault(); runLink($('link').value.trim()); });
+(async () => {
+  try {
+    const back = await WCL.callback();
+    who();
+    if (back) { $('link').value = back; runLink(back); }
+  } catch (e) { who(); $('status').textContent = 'Fehler: ' + e.message; }
+})();
+
+// Bedienung
+$('pick').addEventListener('click', () => $('file').click());
+$('file').addEventListener('change', e => e.target.files[0] && load(e.target.files[0]));
+const d = $('drop');
+['dragenter', 'dragover'].forEach(t => d.addEventListener(t, e => { e.preventDefault(); d.classList.add('over'); }));
+['dragleave', 'drop'].forEach(t => d.addEventListener(t, e => { e.preventDefault(); d.classList.remove('over'); }));
+d.addEventListener('drop', e => e.dataTransfer.files[0] && load(e.dataTransfer.files[0]));
+['raid', 'wipes', 'short'].forEach(id => $(id).addEventListener('change', () => { off.clear(); render(); }));
+$('pulls').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const i = +b.dataset.i; off.has(i) ? off.delete(i) : off.add(i); render(); });
+$('rank').addEventListener('click', e => { if (e.target.closest('.det')) return; const r = e.target.closest('.row'); if (r) r.classList.toggle('open'); });
+const tabs = ['rank', 'boss', 'miss'];
+tabs.forEach(t => $('t-' + t).addEventListener('click', () => tabs.forEach(u => { $('t-' + u).setAttribute('aria-selected', u === t); $('p-' + u).hidden = u !== t; })));
+$('copy').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText($('misstext').value); $('copy').textContent = 'Kopiert'; }
+  catch (_) { $('misstext').select(); $('copy').textContent = 'Markiert, jetzt Strg+C'; }
+  setTimeout(() => $('copy').textContent = 'Für Discord kopieren', 2000);
+});
+}
+</script>
+</body>
+</html>
