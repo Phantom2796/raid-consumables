@@ -645,7 +645,7 @@ let data = null, off = new Set();
 const link = nm => {
   const ref = data.refs && data.refs[nm];
   if (!ref) return esc(nm);
-  return `<a class="q${CLParser.qOf(ref)}" href="https://www.wowhead.com/forever/de/${ref}" target="_blank" rel="noopener">${esc(nm)}</a>`;
+  return `<a class="q${CLParser.qOf(ref)}" href="https://www.wowhead.com/forever/de/${ref}" data-wowhead="${ref}&domain=de.classicplus" target="_blank" rel="noopener">${esc(nm)}</a>`;
 };
 // Spielername in Klassenfarbe
 const pname = (g, nm) => `<span class="cl-${esc((data.classes && data.classes[g]) || '')}">${esc(nm)}</span>`;
