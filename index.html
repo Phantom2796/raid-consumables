@@ -202,8 +202,27 @@ button,select,input{font:inherit;color:inherit}button{cursor:pointer}:focus-visi
     return null;
   }
 
+  // Tränke nach Zauber-ID (im Log steht oft nur der Effekt, z. B. "Mächtige Wut")
+  const CAST = {
+    6612: ['rage', 'Wuttrank'], 6613: ['rage', 'Großer Wuttrank'], 17528: ['rage', 'Mächtiger Wuttrank'],
+    437: ['mana', 'Schwacher Manatrank'], 438: ['mana', 'Geringer Manatrank'], 2023: ['mana', 'Manatrank'], 11903: ['mana', 'Großer Manatrank'],
+    17530: ['mana', 'Überragender Manatrank'], 17531: ['mana', 'Erheblicher Manatrank'],
+    439: ['heal', 'Schwacher Heiltrank'], 440: ['heal', 'Geringer Heiltrank'], 441: ['heal', 'Heiltrank'], 2024: ['heal', 'Großer Heiltrank'],
+    4042: ['heal', 'Überragender Heiltrank'], 17534: ['heal', 'Erheblicher Heiltrank'], 11359: ['heal', 'Regenerationstrank'],
+    7233: ['prot', 'Feuerschutztrank'], 7239: ['prot', 'Frostschutztrank'], 7242: ['prot', 'Schattenschutztrank'], 7254: ['prot', 'Naturschutztrank'],
+    17543: ['prot', 'Großer Feuerschutztrank'], 17544: ['prot', 'Großer Frostschutztrank'], 17545: ['prot', 'Großer Heiligschutztrank'],
+    17546: ['prot', 'Großer Naturschutztrank'], 17548: ['prot', 'Großer Schattenschutztrank'], 17549: ['prot', 'Großer Arkanschutztrank'],
+    6615: ['potion', 'Trank der freien Aktion'], 24364: ['potion', 'Trank der lebhaften Aktion'], 3169: ['potion', 'Begrenzter Unverwundbarkeitstrank'],
+    2379: ['potion', 'Hurtigkeitstrank'], 15822: ['potion', 'Trank des traumlosen Schlafs'], 9512: ['potion', 'Disteltee'],
+    16666: ['rune', 'Dämonische Rune'], 27869: ['rune', 'Dunkelrune']
+  };
+  const NO_CAST = new Set([1252543]); // Effekt, nicht die Benutzung
+  const castName = (id, name) => (CAST[id] ? CAST[id][1] : name);
+
   // Kategorien der benutzten Consumables
-  function classifyCast(name) {
+  function classifyCast(name, id) {
+    if (NO_CAST.has(id)) return null;
+    if (CAST[id]) return CAST[id][0];
     const n = (name || '').toLowerCase();
     if (n.includes('heiltrank') || n.includes('healing potion') || n.includes('verjüngungstrank') || n.includes('rejuvenation potion')) return 'heal';
     if (n.includes('manatrank') || n.includes('mana potion')) return 'mana';
@@ -358,12 +377,13 @@ button,select,input{font:inherit;color:inherit}button{cursor:pointer}:focus-visi
             }
           }
           if (ev === 'SPELL_CAST_SUCCESS' && src && src.startsWith('Player-')) {
-            const cat = classifyCast(f[10]);
+            const cat = classifyCast(f[10], id);
             if (!cat) return;
-            if (cur) addCast(cur, src, cat, f[10]);
+            const cn = castName(id, f[10]);
+            if (cur) addCast(cur, src, cat, cn);
             else {
               const t = ts(l.slice(0, sep));
-              recent.push({ t, guid: src, cat, name: f[10] });
+              recent.push({ t, guid: src, cat, name: cn });
               if (recent.length > 200) recent.splice(0, 100);
             }
           }
@@ -394,7 +414,7 @@ button,select,input{font:inherit;color:inherit}button{cursor:pointer}:focus-visi
     return { line, finish };
   }
 
-  root.CLParser = { createParser, classifyAura, classifyCast, weaponName, USE_CATS, NAMES };
+  root.CLParser = { createParser, classifyAura, classifyCast, castName, weaponName, USE_CATS, NAMES };
   if (typeof module !== 'undefined') module.exports = root.CLParser;
 })(typeof window !== 'undefined' ? window : globalThis);
 
@@ -554,10 +574,10 @@ button,select,input{font:inherit;color:inherit}button{cursor:pointer}:focus-visi
         if (e.type !== 'cast') continue;
         const pl = pull.players[e.sourceID];
         if (!pl) continue;
-        const nm = ab[e.abilityGameID] || '';
-        const cat = classifyCast(nm);
+        const raw = ab[e.abilityGameID] || '';
+        const cat = classifyCast(raw, e.abilityGameID);
         if (!cat) continue;
-        const k = cat + '|' + nm;
+        const k = cat + '|' + root.CLParser.castName(e.abilityGameID, raw);
         pl.casts[k] = (pl.casts[k] || 0) + 1;
       }
     }
@@ -620,7 +640,7 @@ function pullsInRaid() {
 
 const GROUPS = [
   ['flask', 'Fläschchen', 'buff'], ['elixir', 'Elixiere', 'buff'], ['food', 'Essen', 'buff'], ['weapon', 'Waffenbuffs (Wetzsteine und Öle)', 'buff'], ['other', 'Sonstige Buffs', 'buff'],
-  ['heal', 'Heiltränke', 'use'], ['mana', 'Manatränke', 'use'], ['rage', 'Wuttränke', 'use'], ['prot', 'Schutztränke', 'use'], ['potion', 'Weitere Tränke', 'use'],
+  ['heal', 'Heiltränke', 'use'], ['mana', 'Manatränke', 'use'], ['rage', 'Wuttränke', 'use'], ['prot', 'Schutztränke', 'use'], ['potion', 'Kampf- und sonstige Tränke', 'use'],
   ['rune', 'Runen', 'use'], ['stone', 'Gesundheitssteine', 'use'], ['explosive', 'Sprengstoffe', 'use']
 ];
 const USE = ['heal', 'mana', 'rage', 'prot', 'potion', 'rune', 'stone'];
