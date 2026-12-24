@@ -17,6 +17,10 @@ h1,h2{font-family:"Barlow Condensed",Inter,sans-serif;font-weight:700;line-heigh
 .band{padding:clamp(24px,4vw,56px) max(5vw,16px)}.wrap{max-width:1240px;margin:0 auto}
 button,select,input{font:inherit;color:inherit}button{cursor:pointer}:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 .scroll{overflow-x:auto}
+.cl-warrior{color:light-dark(#8a6a45,#c69b6d)}.cl-mage{color:light-dark(#1b8db3,#3fc7eb)}.cl-priest{color:light-dark(#555c66,#ffffff)}.cl-paladin{color:light-dark(#c2508a,#f48cba)}
+.cl-druid{color:light-dark(#c25a00,#ff7c0a)}.cl-hunter{color:light-dark(#5b8a2b,#aad372)}.cl-rogue{color:light-dark(#9a8a00,#fff468)}.cl-shaman{color:light-dark(#0070dd,#2d8cff)}.cl-warlock{color:light-dark(#5a5cc9,#8788ee)}
+a.q1{color:light-dark(#1a1a1a,#ffffff)}a.q2{color:light-dark(#1a8a00,#1eff00)}a.q3{color:light-dark(#0062c4,#3a9bff)}a.q4{color:light-dark(#8a2bd0,#c06bff)}
+a.q1,a.q2,a.q3,a.q4{text-decoration:none;font-weight:600}a.q1:hover,a.q2:hover,a.q3:hover,a.q4:hover{text-decoration:underline}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -135,7 +139,7 @@ button,select,input{font:inherit;color:inherit}button{cursor:pointer}:focus-visi
 @media(max-width:600px){.it{grid-template-columns:minmax(0,1fr) auto}.it .track{grid-column:1/-1;grid-row:2}}
 </style>
   <section id="p-cons" hidden>
-    <p class="legend">Jedes Consumable des Abends. Bei Buffs zählt, in wie vielen Pulls es aktiv war, bei Tränken und Co. wie oft es benutzt wurde. Klick auf eine Zeile zeigt, wer.</p>
+    <p class="legend">Jedes Consumable des Abends. Bei Buffs zählt, in wie vielen Pulls es aktiv war, bei Tränken und Co. wie oft es benutzt wurde. Klick auf eine Zeile zeigt, wer. Maus über einen Namen zeigt den Tooltip wie im Spiel. Beim Essen steht im Log nur der Buff (z. B. „Satt (Stärke)“), nicht das genaue Gericht.</p>
     <div id="cons"></div>
   </section>
 
@@ -245,6 +249,27 @@ button,select,input{font:inherit;color:inherit}button{cursor:pointer}:focus-visi
   };
   const weaponName = id => WEAPON[id] || ('Waffenbuff #' + id);
 
+  // Zauber-ID -> Gegenstands-ID (für Wowhead-Tooltips)
+  const ITEM = {
+    17626: 13510, 17627: 13511, 17628: 13512, 17629: 13513, 1293740: 274273, 1293741: 274274, 1293742: 274275, 1293743: 274276,
+    17538: 13452, 17539: 13454, 11405: 9206, 11474: 9264, 7844: 6373, 11348: 13445, 11390: 9155, 26276: 21546, 11334: 9187,
+    16323: 12451, 16329: 12460, 17038: 12820, 25804: 21151, 10667: 8410, 10668: 8411, 10669: 8412,
+    6612: 5631, 6613: 5633, 17528: 13442, 437: 2455, 438: 3385, 2023: 3827, 11903: 6149, 17530: 13443, 17531: 13444,
+    439: 118, 440: 858, 441: 929, 2024: 1710, 4042: 3928, 17534: 13446, 11359: 9030,
+    7233: 6049, 7239: 6050, 7242: 6048, 7254: 6052, 17543: 13457, 17544: 13456, 17545: 13460, 17546: 13458, 17548: 13459, 17549: 13461,
+    6615: 5634, 24364: 20008, 3169: 3387, 2379: 2459, 15822: 12190, 9512: 7676,
+    16666: 12662, 27869: 20520, 11732: 9421, 23000: 18588, 13241: 10646, 23063: 18641
+  };
+  // Verzauberungs-ID -> Gegenstand
+  const WEAPON_ITEM = { 1643: 12404, 1703: 12643, 2506: 18262, 2684: 23122, 483: 7964, 484: 7965, 25: 3824, 26: 3829,
+    2623: 20744, 2624: 20745, 2625: 20747, 2626: 20746, 2627: 20750, 2628: 20749, 2629: 20748 };
+  // Grüne Gegenstände (Rest weiß)
+  const GREEN = new Set([274273, 274274, 274275, 274276, 18262]);
+  const refOf = id => ITEM[id] ? 'item=' + ITEM[id] : 'spell=' + id;
+  const qOf = ref => { const m = ref.match(/^item=(\d+)/); return m ? (GREEN.has(+m[1]) ? 2 : 1) : 1; };
+  // Klassen-Nummer aus COMBATANT_INFO
+  const CLASS = { 1482: 'mage', 1484: 'druid', 1485: 'hunter', 1486: 'paladin', 1487: 'priest', 1488: 'rogue', 1489: 'shaman', 1490: 'warlock', 1491: 'warrior' };
+
   // "12/23/2026 19:57:58.8421" -> ms
   function ts(s) {
     const mo = +s.slice(0, 2), d = +s.slice(3, 5), y = +s.slice(6, 10);
@@ -289,6 +314,7 @@ button,select,input{font:inherit;color:inherit}button{cursor:pointer}:focus-visi
     const f = topFields(body);
     const guid = f[1];
     const br = f.filter(x => x.startsWith('['));
+    const cls = CLASS[+f[f.indexOf(br[0]) - 1]] || '';
     // [Talente], [Ausrüstung], [Auren]
     const gear = br[1] ? innerItems(br[1]) : [];
     const auras = br[2] ? br[2].slice(1, -1).split(',') : [];
@@ -307,11 +333,13 @@ button,select,input{font:inherit;color:inherit}button{cursor:pointer}:focus-visi
       const tmp = parseInt(ench[1], 10);
       weapon.push({ slot, item: +p[0], temp: tmp || 0 });
     });
-    return { guid, auraIds, weapon };
+    return { guid, auraIds, weapon, cls };
   }
 
   function createParser() {
     const names = {};      // GUID -> Name
+    const classes = {};    // GUID -> Klasse
+    const refs = {};       // Anzeigename -> Wowhead-Verweis
     const spellNames = {}; // Spell-ID -> Name
     const pulls = [];
     let cur = null, zone = '';
@@ -360,6 +388,7 @@ button,select,input{font:inherit;color:inherit}button{cursor:pointer}:focus-visi
           const ci = parseCombatant(body);
           const pl = cur.players[ci.guid] || (cur.players[ci.guid] = { auras: [], weapon: [], casts: {}, inInfo: false });
           pl.inInfo = true; pl.auras = ci.auraIds; pl.weapon = ci.weapon;
+          if (ci.cls) classes[ci.guid] = ci.cls;
           return;
         }
         case 'SPELL_CAST_SUCCESS':
@@ -380,6 +409,7 @@ button,select,input{font:inherit;color:inherit}button{cursor:pointer}:focus-visi
             const cat = classifyCast(f[10], id);
             if (!cat) return;
             const cn = castName(id, f[10]);
+            if (!refs[cn]) refs[cn] = refOf(id);
             if (cur) addCast(cur, src, cat, cn);
             else {
               const t = ts(l.slice(0, sep));
@@ -401,20 +431,21 @@ button,select,input{font:inherit;color:inherit}button{cursor:pointer}:focus-visi
           for (const id of new Set(pl.auras)) {
             const nm = NAMES[id] || spellNames[id] || ('#' + id);
             const c = classifyAura(id, spellNames[id]);
-            if (c) cats[c].push(nm);
+            if (c) { cats[c].push(nm); if (!refs[nm]) refs[nm] = refOf(id); }
           }
           pl.cats = cats;
           pl.weaponBuff = pl.weapon.some(w => w.temp > 0);
           pl.weaponNames = [...new Set(pl.weapon.filter(w => w.temp > 0).map(w => weaponName(w.temp)))];
+          pl.weapon.forEach(w => { if (w.temp > 0 && WEAPON_ITEM[w.temp]) refs[weaponName(w.temp)] = 'item=' + WEAPON_ITEM[w.temp]; });
         }
       }
-      return { names, pulls, lines };
+      return { names, classes, refs, pulls, lines };
     }
 
     return { line, finish };
   }
 
-  root.CLParser = { createParser, classifyAura, classifyCast, castName, weaponName, USE_CATS, NAMES };
+  root.CLParser = { createParser, classifyAura, classifyCast, castName, weaponName, refOf, qOf, WEAPON_ITEM, USE_CATS, NAMES };
   if (typeof module !== 'undefined') module.exports = root.CLParser;
 })(typeof window !== 'undefined' ? window : globalThis);
 
@@ -530,15 +561,15 @@ button,select,input{font:inherit;color:inherit}button{cursor:pointer}:focus-visi
     progress('Lade Report …');
     const d = await gql(p.host, `query($c:String!){reportData{report(code:$c){title startTime endTime zone{name}
       fights(killType:Encounters){id encounterID name kill startTime endTime}
-      masterData{actors(type:"Player"){id name server} abilities{gameID name}}}}}`, { c: p.code });
+      masterData{actors(type:"Player"){id name server subType} abilities{gameID name}}}}}`, { c: p.code });
     const rep = d.reportData.report;
     if (!rep) throw new Error('Report nicht gefunden. Ist er privat?');
     const ab = {};
     for (const a of rep.masterData.abilities || []) ab[a.gameID] = a.name;
-    const names = {};
-    for (const a of rep.masterData.actors || []) names[a.id] = a.name;
+    const names = {}, classes = {}, refs = {};
+    for (const a of rep.masterData.actors || []) { names[a.id] = a.name; if (a.subType) classes[a.id] = a.subType.toLowerCase().replace(/\s/g, ''); }
     const fights = rep.fights || [];
-    if (!fights.length) return { names, pulls: [], title: rep.title };
+    if (!fights.length) return { names, classes, refs, pulls: [], title: rep.title };
     const date = new Date(rep.startTime).toLocaleDateString('de-DE');
     const zone = rep.zone ? rep.zone.name : rep.title;
     const end = rep.endTime - rep.startTime;
@@ -558,10 +589,11 @@ button,select,input{font:inherit;color:inherit}button{cursor:pointer}:focus-visi
         const id = a.ability;
         const nm = NAMES[id] || a.name || ab[id] || ('#' + id);
         const c = classifyAura(id, a.name || ab[id]);
-        if (c && !cats[c].includes(nm)) cats[c].push(nm);
+        if (c && !cats[c].includes(nm)) { cats[c].push(nm); if (!refs[nm]) refs[nm] = root.CLParser.refOf(id); }
       }
       const gear = e.gear || [];
       const temps = [15, 16].map(s => gear[s] && gear[s].temporaryEnchant).filter(Boolean);
+      temps.forEach(t => { if (root.CLParser.WEAPON_ITEM[t]) refs[root.CLParser.weaponName(t)] = 'item=' + root.CLParser.WEAPON_ITEM[t]; });
       pull.players[e.sourceID] = { inInfo: true, cats, weaponBuff: temps.length > 0, weaponNames: [...new Set(temps.map(root.CLParser.weaponName))], casts: {} };
     }
 
@@ -577,11 +609,13 @@ button,select,input{font:inherit;color:inherit}button{cursor:pointer}:focus-visi
         const raw = ab[e.abilityGameID] || '';
         const cat = classifyCast(raw, e.abilityGameID);
         if (!cat) continue;
-        const k = cat + '|' + root.CLParser.castName(e.abilityGameID, raw);
+        const cn = root.CLParser.castName(e.abilityGameID, raw);
+        if (!refs[cn]) refs[cn] = root.CLParser.refOf(e.abilityGameID);
+        const k = cat + '|' + cn;
         pl.casts[k] = (pl.casts[k] || 0) + 1;
       }
     }
-    return { names, pulls, title: rep.title };
+    return { names, classes, refs, pulls, title: rep.title };
   }
 
   root.WCL = { login, callback, logout, token, parseLink, fetchReport, onHome, HOME, DEF };
@@ -594,6 +628,15 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const short = n => n.replace(/-(PvP|Normal|RP|RPPvP|Hardcore)-(EU|US|KR|TW)$/i, '');
 let data = null, off = new Set();
+// Item-Link mit Wowhead-Tooltip
+const link = nm => {
+  const ref = data.refs && data.refs[nm];
+  if (!ref) return esc(nm);
+  return `<a class="q${CLParser.qOf(ref)}" href="https://www.wowhead.com/forever/de/${ref}" data-wowhead="${ref}&domain=forever/de" target="_blank" rel="noopener">${esc(nm)}</a>`;
+};
+// Spielername in Klassenfarbe
+const pname = (g, nm) => `<span class="cl-${esc((data.classes && data.classes[g]) || '')}">${esc(nm)}</span>`;
+const refreshTips = () => { try { window.$WowheadPower && $WowheadPower.refreshLinks(); } catch (_) {} };
 
 // Datei einlesen (Streaming, auch bei 200+ MB)
 async function load(file) {
@@ -666,7 +709,7 @@ function render() {
     `<button type="button" data-i="${i}" aria-pressed="${!off.has(i)}"><b>${esc(p.name)}</b> <span class="${p.success ? 'k' : 'w'}">${p.success ? 'Kill' : 'Wipe'}</span> · ${Math.round(p.duration / 1000)} s</button>`).join('');
 
   const W = weights();
-  const st = {}, items = {};
+  const st = {}, items = {}, byName = {};
   const addItem = (cat, name, who) => {
     const k = cat + '|' + name;
     const it = items[k] || (items[k] = { cat, name, total: 0, who: {} });
@@ -676,6 +719,7 @@ function render() {
     const x = p.players[g];
     if (!x.inInfo) continue;
     const name = short(data.names[g] || g);
+    byName[name] = g;
     const s = st[g] || (st[g] = { g, name, n: 0, f: 0, e: 0, food: 0, w: 0, t: 0, score: 0, buffs: {}, uses: {} });
     s.n++;
     const c = x.cats, u = used(x), wn = x.weaponNames || [];
@@ -701,10 +745,10 @@ function render() {
     const src = kind === 'buff' ? s.buffs : s.uses;
     const e = Object.entries(src).filter(([k]) => k.startsWith(cat + '|')).sort((a, b) => b[1] - a[1]);
     if (!e.length) return '';
-    return `<h4>${label}</h4><ul>${e.map(([k, v]) => `<li>${esc(k.slice(k.indexOf('|') + 1))} · ${v}× ${kind === 'buff' ? 'beim Pull' : 'benutzt'}</li>`).join('')}</ul>`;
+    return `<h4>${label}</h4><ul>${e.map(([k, v]) => `<li>${link(k.slice(k.indexOf('|') + 1))} · ${v}× ${kind === 'buff' ? 'beim Pull' : 'benutzt'}</li>`).join('')}</ul>`;
   }).join('') || '<p style="margin:0">Keine Consumables gefunden.</p>';
   $('rank').innerHTML = list.map((s, i) => `<div class="row">
-    <span class="n">${i + 1}</span><span class="nm">${esc(s.name)}</span>
+    <span class="n">${i + 1}</span><span class="nm">${pname(s.g, s.name)}</span>
     <span class="track"><i style="width:${s.score}%;background:${col(s.score)}"></i></span><span class="s">${s.score}</span>
     <div class="chips"><span>Fläschchen <em>${s.f}/${s.n}</em></span><span>Elixier <em>${s.e}/${s.n}</em></span><span>Essen <em>${s.food}/${s.n}</em></span><span>Waffenbuff <em>${s.w}/${s.n}</em></span><span>Trank/Rune/Stein in <em>${s.t}/${s.n}</em> Pulls</span></div>
     <div class="det">${detail(s)}</div>
@@ -717,9 +761,9 @@ function render() {
     const max = its[0].total, sum = its.reduce((s, it) => s + it.total, 0);
     return `<div class="grp"><h3>${label}<span>${sum}× ${kind === 'buff' ? 'aktiv' : 'benutzt'}</span></h3>` + its.map(it => {
       const who = Object.entries(it.who).sort((a, b) => b[1] - a[1]);
-      return `<div class="it"><span class="nm">${esc(it.name)}</span><span class="track"><i style="width:${it.total / max * 100}%"></i></span>
+      return `<div class="it"><span class="nm">${link(it.name)}</span><span class="track"><i style="width:${it.total / max * 100}%"></i></span>
         <span class="ct">${it.total}× · ${who.length} Spieler</span>
-        <div class="who">${who.map(([n, v]) => `<div>${esc(n)} <b>${v}×</b></div>`).join('')}</div></div>`;
+        <div class="who">${who.map(([n, v]) => `<div>${pname(byName[n], n)} <b>${v}×</b></div>`).join('')}</div></div>`;
     }).join('') + '</div>';
   }).join('') || '<p class="hint">Keine Consumables in den gewählten Pulls.</p>';
 
@@ -730,7 +774,7 @@ function render() {
     return `<span class="c">${b(x.cats.flask.length, 'F', 'on-f', x.cats.flask.join(', ') || 'kein Fläschchen')}${b(x.cats.elixir.length, 'E', 'on-e', x.cats.elixir.join(', ') || 'kein Elixier')}${b(x.cats.food.length, 'S', 'on-s', x.cats.food.join(', ') || 'kein Essen')}${b(x.weaponBuff, 'W', 'on-w', (x.weaponNames || []).join(', ') || 'kein Waffenbuff')}${b(used(x), 'T', 'on-t', Object.entries(x.casts).map(([k, v]) => k.slice(k.indexOf('|') + 1) + ' ×' + v).join(', ') || 'nichts benutzt')}</span>`;
   };
   $('matrix').innerHTML = `<thead><tr><th class="name">Spieler</th>${act.map(({ p }) => `<th>${esc(p.name)}<br><span class="${p.success ? 'k' : 'w'}">${p.success ? 'Kill' : 'Wipe'}</span></th>`).join('')}</tr></thead><tbody>` +
-    list.map(s => `<tr><td class="name">${esc(s.name)}</td>${act.map(({ p }) => `<td>${cell(p.players[s.g])}</td>`).join('')}</tr>`).join('') + '</tbody>';
+    list.map(s => `<tr><td class="name">${pname(s.g, s.name)}</td>${act.map(({ p }) => `<td>${cell(p.players[s.g])}</td>`).join('')}</tr>`).join('') + '</tbody>';
 
   // Fehlt-Liste
   const lines = [`Consumables-Check (${act.length} Bosspulls)`, ''];
@@ -742,6 +786,7 @@ function render() {
   const none = list.filter(s => s.t === 0).map(s => s.name);
   lines.push('Keinen Trank, keine Rune, keinen Gesundheitsstein benutzt:', none.length ? '  ' + none.join(', ') : '  niemand');
   $('misstext').value = lines.join('\n');
+  refreshTips();
 }
 
 // Warcraft Logs
@@ -787,10 +832,10 @@ const d = $('drop');
 d.addEventListener('drop', e => e.dataTransfer.files[0] && load(e.dataTransfer.files[0]));
 ['raid', 'wipes', 'short'].forEach(id => $(id).addEventListener('change', () => { off.clear(); render(); }));
 $('pulls').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const i = +b.dataset.i; off.has(i) ? off.delete(i) : off.add(i); render(); });
-$('rank').addEventListener('click', e => { if (e.target.closest('.det')) return; const r = e.target.closest('.row'); if (r) r.classList.toggle('open'); });
+$('rank').addEventListener('click', e => { if (e.target.closest('.det') || e.target.closest('a')) return; const r = e.target.closest('.row'); if (r) r.classList.toggle('open'); });
 const tabs = ['rank', 'cons', 'boss', 'miss'];
 wIds.forEach(k => $('w-' + k).addEventListener('input', () => data && render()));
-$('cons').addEventListener('click', e => { const r = e.target.closest('.it'); if (r && !e.target.closest('.who')) r.classList.toggle('open'); });
+$('cons').addEventListener('click', e => { if (e.target.closest('a')) return; const r = e.target.closest('.it'); if (r && !e.target.closest('.who')) r.classList.toggle('open'); });
 tabs.forEach(t => $('t-' + t).addEventListener('click', () => tabs.forEach(u => { $('t-' + u).setAttribute('aria-selected', u === t); $('p-' + u).hidden = u !== t; })));
 $('copy').addEventListener('click', async () => {
   try { await navigator.clipboard.writeText($('misstext').value); $('copy').textContent = 'Kopiert'; }
@@ -799,5 +844,7 @@ $('copy').addEventListener('click', async () => {
 });
 }
 </script>
+<script>const whTooltips = { colorLinks: false, iconizeLinks: true, renameLinks: false, iconSize: 'small' };</script>
+<script src="https://wow.zamimg.com/js/tooltips.js"></script>
 </body>
 </html>
