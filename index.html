@@ -173,14 +173,29 @@ button,select,input{font:inherit;color:inherit}button{cursor:pointer}:focus-visi
     return null;
   }
 
+  // Kategorien der benutzten Consumables
   function classifyCast(name) {
     const n = (name || '').toLowerCase();
+    if (n.includes('heiltrank') || n.includes('healing potion') || n.includes('verjüngungstrank') || n.includes('rejuvenation potion')) return 'heal';
+    if (n.includes('manatrank') || n.includes('mana potion')) return 'mana';
+    if (n.includes('wuttrank') || n.includes('rage potion')) return 'rage';
+    if (n.includes('schutztrank') || n.includes('protection potion')) return 'prot';
     if (n.includes('trank') || n.includes('potion')) return 'potion';
     if (n.includes('gesundheitsstein') || n.includes('healthstone')) return 'stone';
     if (n.endsWith('rune') || n.includes('rune ')) return 'rune';
     if (n.includes('dynamit') || n.includes('dynamite') || n.includes('sapper') || n.includes('grenade') || n.includes('sprengladung') || n.includes('granate') || n.includes('bombe')) return 'explosive';
     return null;
   }
+  const USE_CATS = ['heal', 'mana', 'rage', 'prot', 'potion', 'rune', 'stone'];
+
+  // Waffenbuffs (temporäre Verzauberung)
+  const WEAPON = {
+    1643: 'Verdichteter Wetzstein', 1703: 'Verdichteter Gewichtsstein', 2506: 'Elementarwetzstein', 2684: 'Geweihter Wetzstein',
+    483: 'Robuster Wetzstein', 484: 'Robuster Gewichtsstein', 25: 'Schattenöl', 26: 'Frostöl',
+    2623: 'Schwaches Zauberöl', 2624: 'Schwaches Manaöl', 2625: 'Geringes Manaöl', 2626: 'Geringes Zauberöl',
+    2627: 'Zauberöl', 2628: 'Hervorragendes Zauberöl', 2629: 'Hervorragendes Manaöl'
+  };
+  const weaponName = id => WEAPON[id] || ('Waffenbuff #' + id);
 
   // "12/23/2026 19:57:58.8421" -> ms
   function ts(s) {
@@ -341,6 +356,7 @@ button,select,input{font:inherit;color:inherit}button{cursor:pointer}:focus-visi
           }
           pl.cats = cats;
           pl.weaponBuff = pl.weapon.some(w => w.temp > 0);
+          pl.weaponNames = [...new Set(pl.weapon.filter(w => w.temp > 0).map(w => weaponName(w.temp)))];
         }
       }
       return { names, pulls, lines };
@@ -349,7 +365,7 @@ button,select,input{font:inherit;color:inherit}button{cursor:pointer}:focus-visi
     return { line, finish };
   }
 
-  root.CLParser = { createParser, classifyAura, classifyCast, NAMES };
+  root.CLParser = { createParser, classifyAura, classifyCast, weaponName, USE_CATS, NAMES };
   if (typeof module !== 'undefined') module.exports = root.CLParser;
 })(typeof window !== 'undefined' ? window : globalThis);
 
@@ -422,17 +438,27 @@ button,select,input{font:inherit;color:inherit}button{cursor:pointer}:focus-visi
     return null;
   }
 
+  // Schnittstelle: erst /user, sonst /client; Fehlertext mitgeben
+  let api = null;
   async function gql(host, query, variables) {
-    const r = await fetch(host + '/api/v2/user', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token(host) },
-      body: JSON.stringify({ query, variables })
-    });
-    if (r.status === 401) { logout(host); throw new Error('AUTH'); }
-    const j = await r.json().catch(() => null);
-    if (!j) throw new Error('Warcraft Logs antwortet nicht (' + r.status + ').');
-    if (j.errors) throw new Error(j.errors.map(e => e.message).join('; '));
-    return j.data;
+    const paths = api ? [api] : ['/api/v2/user', '/api/v2/client'];
+    let last = '';
+    for (const path of paths) {
+      const r = await fetch(host + path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: 'Bearer ' + token(host) },
+        body: JSON.stringify({ query, variables })
+      });
+      const txt = await r.text();
+      if (r.status === 401 || r.status === 403 || r.status === 404) { last = path + ' → ' + r.status + ' ' + txt.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').slice(0, 160); continue; }
+      let j = null;
+      try { j = JSON.parse(txt); } catch (_) {}
+      if (!j) throw new Error(path + ' → ' + r.status + ' ' + txt.slice(0, 160));
+      if (j.errors) throw new Error(j.errors.map(e => e.message).join('; '));
+      api = path;
+      return j.data;
+    }
+    const e = new Error('AUTH'); e.detail = last; throw e;
   }
 
   // Alle Seiten eines events()-Aufrufs holen
@@ -486,8 +512,8 @@ button,select,input{font:inherit;color:inherit}button{cursor:pointer}:focus-visi
         if (c && !cats[c].includes(nm)) cats[c].push(nm);
       }
       const gear = e.gear || [];
-      const weaponBuff = [15, 16].some(s => gear[s] && gear[s].temporaryEnchant);
-      pull.players[e.sourceID] = { inInfo: true, cats, weaponBuff, casts: {} };
+      const temps = [15, 16].map(s => gear[s] && gear[s].temporaryEnchant).filter(Boolean);
+      pull.players[e.sourceID] = { inInfo: true, cats, weaponBuff: temps.length > 0, weaponNames: [...new Set(temps.map(root.CLParser.weaponName))], casts: {} };
     }
 
     // Tränke, Runen, Steine (5 s vor dem Pull bis Ende)
@@ -645,7 +671,7 @@ async function runLink(link) {
     show(await WCL.fetchReport(link, t => $('status').textContent = t), 'In diesem Report sind keine Bosskämpfe.');
   } catch (e) {
     if (e.message === 'AUTH') {
-      if (fresh) { fresh = false; $('status').textContent = 'Warcraft Logs lehnt die Anmeldung ab (401). Bitte Screenshot an Phantom.'; return; }
+      if (fresh) { fresh = false; $('status').textContent = 'Warcraft Logs lehnt ab: ' + (e.detail || '401') + ' – bitte Screenshot an Phantom.'; return; }
       $('status').textContent = 'Anmeldung abgelaufen, weiter zu Warcraft Logs …'; return WCL.login(link);
     }
     $('status').textContent = 'Fehler: ' + e.message;
